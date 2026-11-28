@@ -1208,14 +1208,16 @@ static void panel_fill(Result *r)
 
 /* A Han-dominant OCR result is already in the target language. ASCII letters
  * keep a short Chinese name inside an English sentence from suppressing translation. */
-static bool text_is_mostly_han(const WCHAR *text)
+static bool text_is_mostly_han_n(const WCHAR *text, int n)
 {
+    if (!text || n <= 0)
+        return false;
     unsigned int han = 0, latin = 0;
-    for (const WCHAR *p = text; *p; p++) {
-        unsigned int c = (unsigned short)*p;
-        if (c >= 0xd800 && c <= 0xdbff && p[1] >= 0xdc00 && p[1] <= 0xdfff) {
-            c = 0x10000 + ((c - 0xd800) << 10) + (unsigned short)p[1] - 0xdc00;
-            p++;
+    for (int i = 0; i < n; i++) {
+        unsigned int c = (unsigned short)text[i];
+        if (c >= 0xd800 && c <= 0xdbff && i + 1 < n &&
+            (unsigned short)text[i + 1] >= 0xdc00 && (unsigned short)text[i + 1] <= 0xdfff) {
+            c = 0x10000 + ((c - 0xd800) << 10) + (unsigned short)text[++i] - 0xdc00;
         }
         if ((c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) ||
             (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x323af))
@@ -1224,6 +1226,11 @@ static bool text_is_mostly_han(const WCHAR *text)
             latin++;
     }
     return han && han >= latin;
+}
+
+static bool text_is_mostly_han(const WCHAR *text)
+{
+    return text && text_is_mostly_han_n(text, lstrlenW(text));
 }
 
 static bool table_append(Str *out, const WCHAR *text, int n)
@@ -1250,12 +1257,78 @@ static bool table_append_cell(Str *out, const WCHAR *text, int n)
     return true;
 }
 
+static bool table_header_cell(const WCHAR *source, size_t column, const WCHAR **text, int *length)
+{
+    const WCHAR *p = source;
+    for (size_t i = 0;; i++) {
+        const WCHAR *cell = p;
+        while (*p && *p != L'\t' && *p != L'\r' && *p != L'\n')
+            p++;
+        if (i == column) {
+            *text = cell;
+            *length = (int)(p - cell);
+            return true;
+        }
+        if (*p != L'\t')
+            return false;
+        p++;
+    }
+}
+
+static bool table_context_prompt(Str *prompt, const WCHAR *source, bool first_row, size_t column,
+                                 const WCHAR *cell, int n)
+{
+    if (first_row) {
+        if (!table_append(prompt, L"Column header: ", 15))
+            return false;
+    } else {
+        const WCHAR *header = NULL;
+        int header_n = 0;
+        if (table_header_cell(source, column, &header, &header_n) && header_n > 0 &&
+            !text_is_mostly_han_n(header, header_n)) {
+            for (int i = 0; i < header_n; i++) {
+                WCHAR c = header[i] == L':' || header[i] == L'\uFF1A' ? L' ' : header[i];
+                if (!table_append(prompt, &c, 1))
+                    return false;
+            }
+            if (!table_append(prompt, L": ", 2))
+                return false;
+        } else if (!table_append(prompt, L"Column value: ", 14)) {
+            return false;
+        }
+    }
+    return table_append(prompt, cell, n);
+}
+
+static bool table_translation_value(const Str *result, const WCHAR **text, int *length)
+{
+    int separator = 0;
+    while (separator < result->n && result->p[separator] != L':' &&
+           result->p[separator] != L'\uFF1A')
+        separator++;
+    if (separator == result->n)
+        return false;
+    int begin = separator + 1;
+    while (begin < result->n && (result->p[begin] == L' ' || result->p[begin] == L'\t'))
+        begin++;
+    int end = result->n;
+    while (end > begin && (result->p[end - 1] == L' ' || result->p[end - 1] == L'\t'))
+        end--;
+    if (begin == end)
+        return false;
+    *text = result->p + begin;
+    *length = end - begin;
+    return true;
+}
+
 static bool translate_table_text(const WCHAR *source, Str *translated, bool *changed)
 {
     if (!source || !translated || !changed)
         return false;
     *changed = false;
     const WCHAR *p = source;
+    size_t column = 0;
+    bool first_row = true;
     while (*p) {
         const WCHAR *cell = p;
         while (*p && *p != L'\t' && *p != L'\r' && *p != L'\n')
@@ -1272,33 +1345,58 @@ static bool translate_table_text(const WCHAR *source, Str *translated, bool *cha
                 if (!table_append(translated, cell, n))
                     goto failed;
             } else {
+                Str prompt = {0};
                 Str result = {0};
-                bool good = translate_text(text, &result);
+                bool good = table_context_prompt(&prompt, source, first_row, column, cell, n) &&
+                            translate_text(prompt.p, &result);
+                str_free(&prompt);
                 mem_free(text);
-                if (!good || !table_append_cell(translated, result.p, result.n)) {
+                if (!good) {
+                    str_free(&result);
+                    goto failed;
+                }
+                const WCHAR *value = NULL;
+                int value_n = 0;
+                if (table_translation_value(&result, &value, &value_n)) {
+                    if (!table_append_cell(translated, value, value_n)) {
+                        str_free(&result);
+                        goto failed;
+                    }
+                    *changed = true;
+                } else if (!table_append(translated, cell, n)) {
                     str_free(&result);
                     goto failed;
                 }
                 str_free(&result);
-                *changed = true;
             }
         }
-        if (*p == L'\r') {
+        if (*p == L'\t') {
+            if (!table_append(translated, p++, 1))
+                goto failed;
+            column++;
+        } else if (*p == L'\r') {
             if (!table_append(translated, p++, 1))
                 goto failed;
             if (*p == L'\n' && !table_append(translated, p++, 1))
                 goto failed;
-        } else if (*p) {
+            first_row = false;
+            column = 0;
+        } else if (*p == L'\n') {
             if (!table_append(translated, p++, 1))
                 goto failed;
+            first_row = false;
+            column = 0;
         }
     }
+    if (!*changed)
+        goto failed;
     return translated->n > 0;
 
 failed:
     str_free(translated);
     return false;
 }
+
 
 static void panel_translate(void)
 {

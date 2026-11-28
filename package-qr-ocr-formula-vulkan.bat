@@ -15,6 +15,8 @@ set STAGE=build\dist\SnapRail_%V%_portable_QR_OCR_FormulaNet_Vulkan_x64_stage
 set "ZIP=build\dist\SnapRail_%V%_portable_QR_OCR_FormulaNet_Vulkan_x64.zip"
 set "ZIP_TMP=%ZIP%.tmp.zip"
 if not exist "%AVX2%\SnapRail.exe" (echo AVX2 FormulaNet package is missing: package-qr-ocr-formula-avx2.bat failed ^& exit /b 1)
+for %%f in (sniplite_translate.dll opus-mt-en-zh-q8_0.gguf LICENSE-Translation.txt LICENSE-OpusMT.txt NOTICE-OpusMT.txt) do if not exist "%AVX2%\translation\%%f" (echo Translation package file is missing: %AVX2%\translation\%%f ^& run package-qr-ocr-formula-avx2.bat first ^& exit /b 1)
+for %%f in (cpu-avx2\sniplite_translate.dll) do if not exist "%AVX2%\translation\%%f" (echo AVX2 translation engine is missing: %AVX2%\translation\%%f ^& run package-qr-ocr-formula-avx2.bat first ^& exit /b 1)
 if exist "%STAGE%" rmdir /s /q "%STAGE%"
 xcopy /e /i /q /y "%AVX2%\*" "%STAGE%\" >nul
 if errorlevel 2 exit /b 1

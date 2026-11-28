@@ -109,7 +109,7 @@ Select an area and click the text recognition button or press `Ctrl+O`. Results 
 
 ### How do I translate OCR text from English to Chinese?
 
-The OCR result panel can translate recognized English text to Chinese and toggle back to the original. All six OCR portable packages and the installer now include the Q8_0 model (about 83 MiB) and translation engine; the QR-only package excludes translation. The model is from [Helsinki-NLP/opus-mt-en-zh](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh) under Apache-2.0; each portable package’s `translation/` directory includes its license and source notice.
+The OCR result panel can translate recognized English text to Chinese and toggle back to the original. Table translation uses column headers for context while preserving row and column structure. All six OCR portable packages and the installer now include the Q8_0 model (about 83 MiB) and translation engine; the QR-only package excludes translation. The model is from [Helsinki-NLP/opus-mt-en-zh](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh) under Apache-2.0; each portable package’s `translation/` directory includes its license and source notice.
 
 ### How do I recognize a formula in a screenshot?
 
