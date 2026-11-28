@@ -23,6 +23,7 @@
 #define RACK_HIDE_MS 500
 #define RACK_ANIM_MS 220
 #define RACK_PEEK_MS 2500
+#define RACK_SWAY_MS 720
 #define WM_APP_OUTLINE (WM_APP + 7)
 enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_RESET, CM_TOP_ALL, CM_TOP, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS, CM_RACK, CM_STORE };
 enum { RACK_PAD = 16, RACK_STEP = 190, RACK_CARD_MAX_W = 164, RACK_CARD_MAX_H = 98, RACK_CARD_FRAME = 4, RACK_PIN_OFFSET = 10, RACK_ROPE_TOP = 50, RACK_ROPE_SAG = 12 };
@@ -38,6 +39,8 @@ typedef struct Pin {
     int rack_index;
     RECT restore_rect; /* bounds before dragging or storing; zoom and opacity stay intact */
     Img thumb;
+    ULONGLONG rack_sway_start;
+    bool rack_swaying;
     bool rough;    /* shrunk while the wheel turns: stretched the fast way until it rests */
     int saving;    /* save dialogs open for this pin */
     RECT label_rc; /* what the label covers; empty: none shows */
@@ -226,13 +229,29 @@ static int rack_rope_y(int x, int width)
     return base + (P.rack_bottom ? -(int)lroundf(sag) : (int)lroundf(sag));
 }
 
+static int rack_sway_offset(Pin *p, ULONGLONG now)
+{
+    /* 60 ms samples of a damped swing, in logical pixels. */
+    static const signed char offsets[] = {0, 2, 4, 3, 0, -3, -4, -2, 0, 2, 1, 0, 0};
+    if (!p || !p->rack_swaying)
+        return 0;
+    ULONGLONG elapsed = now - p->rack_sway_start;
+    if (elapsed >= RACK_SWAY_MS)
+        return 0;
+    unsigned step_ms = RACK_SWAY_MS / (COUNTOF(offsets) - 1);
+    unsigned index = (unsigned)(elapsed / step_ms);
+    float t = (float)(elapsed % step_ms) / step_ms;
+    float offset = offsets[index] + (offsets[index + 1] - offsets[index]) * t;
+    return (int)lroundf(offset * rack_px(1));
+}
+
 static RECT rack_card_rect(int slot, RECT client)
 {
     int index = P.rack_first + slot;
     Pin *p = index >= 0 && index < P.rack_count ? P.rack_items[index] : NULL;
     int width, height;
     rack_card_size(p, &width, &height);
-    int center = rack_slot_center(slot, client.right);
+    int center = rack_slot_center(slot, client.right) + rack_sway_offset(p, GetTickCount64());
     int rope = rack_rope_y(center, client.right);
     int top = P.rack_bottom ? rope - rack_px(RACK_PIN_OFFSET) - height
                             : rope + rack_px(RACK_PIN_OFFSET);
@@ -451,11 +470,33 @@ static void rack_pass_through(bool pass)
         SetWindowLongPtrW(P.rack, GWL_EXSTYLE, changed);
 }
 
+static void rack_sway_update(ULONGLONG now)
+{
+    bool active = false;
+    int slots = rack_visible_slots();
+    for (int slot = 0; slot < slots; slot++) {
+        int index = P.rack_first + slot;
+        if (index < 0 || index >= P.rack_count)
+            continue;
+        Pin *p = P.rack_items[index];
+        if (!p || !p->rack_swaying)
+            continue;
+        active = true;
+        if (now - p->rack_sway_start >= RACK_SWAY_MS) {
+            p->rack_swaying = false;
+            p->rack_sway_start = 0;
+        }
+    }
+    if (active)
+        InvalidateRect(P.rack, NULL, FALSE);
+}
+
 static void rack_track(void)
 {
     if (!P.rack || !P.rack_open || P.rack_global_hidden)
         return;
     ULONGLONG now = GetTickCount64();
+    rack_sway_update(now);
     POINT cursor;
     GetCursorPos(&cursor);
     HMONITOR edge_monitor = NULL;
@@ -1007,6 +1048,8 @@ static void rack_store(Pin *p, RECT restore)
         return;
     }
     p->restore_rect = restore;
+    p->rack_sway_start = GetTickCount64();
+    p->rack_swaying = true;
     rack_insert(p, at);
     p->label_rc = (RECT){0};
     KillTimer(p->hwnd, TIMER_LABEL);
