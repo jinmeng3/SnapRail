@@ -19,11 +19,12 @@
 #define TIMER_REST 2 /* the wheel has stopped zooming */
 #define TIMER_RACK_TRACK 3
 #define RACK_WINDOW_H 220
-#define RACK_EDGE_MS 300
+#define RACK_EDGE_MS 120
 #define RACK_HIDE_MS 500
-#define RACK_ANIM_MS 220
+#define RACK_ANIM_MS 180
 #define RACK_PEEK_MS 2500
-#define RACK_SWAY_MS 720
+#define RACK_SWAY_MS 560
+#define RACK_SHIFT_MS 180
 #define WM_APP_OUTLINE (WM_APP + 7)
 enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_RESET, CM_TOP_ALL, CM_TOP, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS, CM_RACK, CM_STORE };
 enum { RACK_PAD = 16, RACK_STEP = 190, RACK_CARD_MAX_W = 164, RACK_CARD_MAX_H = 98, RACK_CARD_FRAME = 4, RACK_PIN_OFFSET = 10, RACK_ROPE_TOP = 50, RACK_ROPE_SAG = 12 };
@@ -41,6 +42,8 @@ typedef struct Pin {
     Img thumb;
     ULONGLONG rack_sway_start;
     bool rack_swaying;
+    float rack_shift_px;
+    ULONGLONG rack_shift_start;
     bool rough;    /* shrunk while the wheel turns: stretched the fast way until it rests */
     int saving;    /* save dialogs open for this pin */
     RECT label_rc; /* what the label covers; empty: none shows */
@@ -75,7 +78,7 @@ static struct {
     int rack_open_x, rack_open_y, rack_hidden_y;
     int rack_width, rack_height, rack_current_y, rack_anim_from;
     ULONGLONG rack_edge_since, rack_away_since, rack_peek_until, rack_anim_start;
-    bool rack_revealed, rack_global_hidden;
+    bool rack_revealed, rack_global_hidden, rack_drag_reveal;
 } P;
 
 /* Paint while cloaked. WM_PAINT can finish before DWM picks up the GDI
@@ -231,8 +234,8 @@ static int rack_rope_y(int x, int width)
 
 static int rack_sway_offset(Pin *p, ULONGLONG now)
 {
-    /* 60 ms samples of a damped swing, in logical pixels. */
-    static const signed char offsets[] = {0, 2, 4, 3, 0, -3, -4, -2, 0, 2, 1, 0, 0};
+    /* A short, low-amplitude swing, interpolated with smoothstep. */
+    static const signed char offsets[] = {0, 2, 3, 2, 0, -2, -2, -1, 0};
     if (!p || !p->rack_swaying)
         return 0;
     ULONGLONG elapsed = now - p->rack_sway_start;
@@ -241,21 +244,40 @@ static int rack_sway_offset(Pin *p, ULONGLONG now)
     unsigned step_ms = RACK_SWAY_MS / (COUNTOF(offsets) - 1);
     unsigned index = (unsigned)(elapsed / step_ms);
     float t = (float)(elapsed % step_ms) / step_ms;
+    t = t * t * (3.f - 2.f * t);
     float offset = offsets[index] + (offsets[index + 1] - offsets[index]) * t;
     return (int)lroundf(offset * rack_px(1));
 }
 
-static RECT rack_card_rect(int slot, RECT client)
+static int rack_shift_offset(Pin *p, ULONGLONG now)
+{
+    if (!p || !p->rack_shift_start)
+        return 0;
+    ULONGLONG elapsed = now - p->rack_shift_start;
+    if (elapsed >= RACK_SHIFT_MS)
+        return 0;
+    float t = (float)elapsed / RACK_SHIFT_MS;
+    t = t * t * (3.f - 2.f * t);
+    return (int)lroundf(p->rack_shift_px * (1.f - t));
+}
+
+static RECT rack_card_rect_at(int slot, RECT client, ULONGLONG now, int extra_x)
 {
     int index = P.rack_first + slot;
     Pin *p = index >= 0 && index < P.rack_count ? P.rack_items[index] : NULL;
     int width, height;
     rack_card_size(p, &width, &height);
-    int center = rack_slot_center(slot, client.right) + rack_sway_offset(p, GetTickCount64());
+    int center = rack_slot_center(slot, client.right) + rack_sway_offset(p, now) +
+                 rack_shift_offset(p, now) + extra_x;
     int rope = rack_rope_y(center, client.right);
     int top = P.rack_bottom ? rope - rack_px(RACK_PIN_OFFSET) - height
                             : rope + rack_px(RACK_PIN_OFFSET);
     return (RECT){center - width / 2, top, center - width / 2 + width, top + height};
+}
+
+static RECT rack_card_rect(int slot, RECT client)
+{
+    return rack_card_rect_at(slot, client, GetTickCount64(), 0);
 }
 
 static void rack_refresh(void)
@@ -345,14 +367,27 @@ static void rack_move(Pin *from, Pin *to)
     if (src < 0 || dst < 0 || src >= P.rack_count || dst >= P.rack_count ||
         P.rack_items[src] != from || P.rack_items[dst] != to)
         return;
+    ULONGLONG now = GetTickCount64();
     if (src < dst) {
         memmove(P.rack_items + src, P.rack_items + src + 1, (size_t)(dst - src - 1) * sizeof *P.rack_items);
         P.rack_items[dst - 1] = from;
         rack_reindex(src);
+        from->rack_shift_px = (float)rack_px((src - dst + 1) * RACK_STEP);
+        from->rack_shift_start = now;
+        for (int i = src; i < dst - 1; i++) {
+            P.rack_items[i]->rack_shift_px = (float)rack_px(RACK_STEP);
+            P.rack_items[i]->rack_shift_start = now;
+        }
     } else {
         memmove(P.rack_items + dst + 1, P.rack_items + dst, (size_t)(src - dst) * sizeof *P.rack_items);
         P.rack_items[dst] = from;
         rack_reindex(dst);
+        from->rack_shift_px = (float)rack_px((src - dst) * RACK_STEP);
+        from->rack_shift_start = now;
+        for (int i = dst + 1; i <= src; i++) {
+            P.rack_items[i]->rack_shift_px = (float)-rack_px(RACK_STEP);
+            P.rack_items[i]->rack_shift_start = now;
+        }
     }
 }
 
@@ -472,23 +507,61 @@ static void rack_pass_through(bool pass)
 
 static void rack_sway_update(ULONGLONG now)
 {
-    bool active = false;
+    bool active = false, have_dirty = false;
+    RECT client = {0}, dirty = {0};
+    bool have_client = GetClientRect(P.rack, &client) && client.right > 0 && client.bottom > 0;
     int slots = rack_visible_slots();
     for (int slot = 0; slot < slots; slot++) {
         int index = P.rack_first + slot;
         if (index < 0 || index >= P.rack_count)
             continue;
         Pin *p = P.rack_items[index];
-        if (!p || !p->rack_swaying)
+        if (!p)
+            continue;
+        bool sway = p->rack_swaying;
+        bool shift = p->rack_shift_start != 0;
+        if (!sway && !shift)
             continue;
         active = true;
-        if (now - p->rack_sway_start >= RACK_SWAY_MS) {
+        if (have_client) {
+            RECT current = rack_card_rect_at(slot, client, now, 0);
+            InflateRect(&current, rack_px(4), rack_px(RACK_ROPE_SAG + 4));
+            if (shift) {
+                int current_shift = rack_shift_offset(p, now);
+                RECT start = rack_card_rect_at(slot, client, now, (int)lroundf(p->rack_shift_px) - current_shift);
+                InflateRect(&start, rack_px(4), rack_px(RACK_ROPE_SAG + 4));
+                current.left = MINI(current.left, start.left);
+                current.top = MINI(current.top, start.top);
+                current.right = MAXI(current.right, start.right);
+                current.bottom = MAXI(current.bottom, start.bottom);
+            }
+            if (!have_dirty) {
+                dirty = current;
+                have_dirty = true;
+            } else {
+                dirty.left = MINI(dirty.left, current.left);
+                dirty.top = MINI(dirty.top, current.top);
+                dirty.right = MAXI(dirty.right, current.right);
+                dirty.bottom = MAXI(dirty.bottom, current.bottom);
+            }
+        }
+        if (p->rack_swaying && now - p->rack_sway_start >= RACK_SWAY_MS) {
             p->rack_swaying = false;
             p->rack_sway_start = 0;
         }
+        if (p->rack_shift_start && now - p->rack_shift_start >= RACK_SHIFT_MS) {
+            p->rack_shift_start = 0;
+            p->rack_shift_px = 0.f;
+        }
     }
-    if (active)
-        InvalidateRect(P.rack, NULL, FALSE);
+    if (active) {
+        RECT clipped = dirty;
+        if (have_dirty && have_client && clipped.right > clipped.left && clipped.bottom > clipped.top &&
+            IntersectRect(&clipped, &dirty, &client))
+            InvalidateRect(P.rack, &clipped, FALSE);
+        else
+            InvalidateRect(P.rack, NULL, FALSE);
+    }
 }
 
 static void rack_track(void)
@@ -499,15 +572,26 @@ static void rack_track(void)
     rack_sway_update(now);
     POINT cursor;
     GetCursorPos(&cursor);
+    bool pin_dragging = false;
+    for (Pin *p = P.list; p; p = p->next)
+        pin_dragging |= p->drag;
+    if (!pin_dragging)
+        P.rack_drag_reveal = false;
     HMONITOR edge_monitor = NULL;
-    bool edge = rack_edge_hot(cursor, &edge_monitor) && rack_count() > 0;
+    bool edge = rack_edge_hot(cursor, &edge_monitor) && (rack_count() > 0 || pin_dragging);
     if (edge) {
         if (edge_monitor != P.rack_monitor)
             rack_layout_monitor(edge_monitor);
-        if (!P.rack_edge_since)
-            P.rack_edge_since = now;
-        if (!P.rack_revealed && now - P.rack_edge_since >= RACK_EDGE_MS)
-            rack_set_revealed(true, false);
+        if (pin_dragging) {
+            P.rack_drag_reveal = true;
+            if (!P.rack_revealed)
+                rack_set_revealed(true, false);
+        } else {
+            if (!P.rack_edge_since)
+                P.rack_edge_since = now;
+            if (!P.rack_revealed && now - P.rack_edge_since >= RACK_EDGE_MS)
+                rack_set_revealed(true, false);
+        }
     } else {
         P.rack_edge_since = 0;
     }
@@ -526,7 +610,7 @@ static void rack_track(void)
     rack_pass_through(!over_control && !P.rack_down);
     if (over_control) {
         P.rack_away_since = 0;
-    } else if (!edge && !P.rack_peek_until) {
+    } else if (!edge && !P.rack_peek_until && !P.rack_drag_reveal) {
         if (!P.rack_away_since)
             P.rack_away_since = now;
         if (P.rack_revealed && now - P.rack_away_since >= RACK_HIDE_MS)
@@ -540,11 +624,13 @@ static void rack_track(void)
             P.rack_anim_start = now;
         }
         float t = fminf(1.f, (float)(now - P.rack_anim_start) / RACK_ANIM_MS);
-        float eased = 1.f - (1.f - t) * (1.f - t) * (1.f - t);
+        float remaining = 1.f - t;
+        float eased = 1.f - remaining * remaining * remaining;
         int y = P.rack_anim_from + (int)lroundf((target_y - P.rack_anim_from) * eased);
         P.rack_current_y = y;
+        /* Layered content stays cached while only its screen position changes. */
         SetWindowPos(P.rack, NULL, P.rack_open_x, y, 0, 0,
-                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_NOREDRAW);
         if (t >= 1.f)
             P.rack_anim_start = 0;
     }
@@ -642,7 +728,7 @@ static void rack_paint(HWND h)
         DeleteObject(P.rack_rope_pen);
         LOGBRUSH rope_brush = {BS_SOLID, RGB(190, 204, 222), 0};
         P.rack_rope_pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND,
-                                       rack_px(2), &rope_brush, 0, NULL);
+                                       rack_px(1), &rope_brush, 0, NULL);
         P.rack_dpi = dpi;
     }
 
@@ -663,6 +749,9 @@ static void rack_paint(HWND h)
     dirty.top = CLAMPI(dirty.top, 0, rc.bottom);
     dirty.right = CLAMPI(dirty.right, dirty.left, rc.right);
     dirty.bottom = CLAMPI(dirty.bottom, dirty.top, rc.bottom);
+    bool dirty_valid = dirty.right > dirty.left && dirty.bottom > dirty.top;
+    if (!dirty_valid)
+        dirty = rc;
     IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
     HGDIOBJ font = SelectObject(dc, P.rack_font);
     HGDIOBJ pen = SelectObject(dc, GetStockObject(DC_PEN));
@@ -699,7 +788,7 @@ static void rack_paint(HWND h)
             COLORREF bg = pressed ? RGB(248, 250, 255) : RGB(255, 255, 255);
             COLORREF border = selected || hot ? RGB(104, 143, 224) : RGB(255, 255, 255);
             RECT shadow = {card.left + rack_px(2), card.top + rack_px(3), card.right + rack_px(2), card.bottom + rack_px(3)};
-            rack_box(dc, shadow, RGB(35, 39, 45), RGB(35, 39, 45), 8);
+            rack_box(dc, shadow, RGB(190, 198, 211), RGB(190, 198, 211), 8);
             rack_box(dc, card, bg, border, 8);
             RECT photo = {card.left + rack_px(RACK_CARD_FRAME), card.top + rack_px(RACK_CARD_FRAME),
                           card.right - rack_px(RACK_CARD_FRAME), card.bottom - rack_px(RACK_CARD_FRAME)};
@@ -753,16 +842,43 @@ static void rack_paint(HWND h)
         uint32_t *out = P.rack_img.px + (size_t)y * rc.right;
         for (int x = dirty.left; x < dirty.right; x++) {
             unsigned covered = 0, red = 0, green = 0, blue = 0;
-            for (int sy = 0; sy < scale; sy++) {
-                const uint32_t *pixel = row + (size_t)sy * source->w + x * scale;
-                for (int sx = 0; sx < scale; sx++) {
-                    uint32_t color = pixel[sx] & 0x00FFFFFFu;
-                    if (color == key)
-                        continue;
+            if (scale == aa_scale) {
+                const uint32_t *pixel = row + (size_t)x * 2;
+                uint32_t color = pixel[0] & 0x00FFFFFFu;
+                if (color != key) {
                     covered++;
                     red += (color >> 16) & 255u;
                     green += (color >> 8) & 255u;
                     blue += color & 255u;
+                }
+                color = pixel[1] & 0x00FFFFFFu;
+                if (color != key) {
+                    covered++;
+                    red += (color >> 16) & 255u;
+                    green += (color >> 8) & 255u;
+                    blue += color & 255u;
+                }
+                color = pixel[source->w] & 0x00FFFFFFu;
+                if (color != key) {
+                    covered++;
+                    red += (color >> 16) & 255u;
+                    green += (color >> 8) & 255u;
+                    blue += color & 255u;
+                }
+                color = pixel[source->w + 1] & 0x00FFFFFFu;
+                if (color != key) {
+                    covered++;
+                    red += (color >> 16) & 255u;
+                    green += (color >> 8) & 255u;
+                    blue += color & 255u;
+                }
+            } else {
+                uint32_t color = row[x] & 0x00FFFFFFu;
+                if (color != key) {
+                    covered = 1;
+                    red = (color >> 16) & 255u;
+                    green = (color >> 8) & 255u;
+                    blue = color & 255u;
                 }
             }
             out[x] = ((covered * 255u + samples / 2u) / samples << 24) |
@@ -779,7 +895,22 @@ static void rack_paint(HWND h)
         BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
         HDC screen = GetDC(NULL);
         if (screen) {
-            UpdateLayeredWindow(h, screen, &dest, &size, P.rack_img.dc, &src, 0, &blend, ULW_ALPHA);
+            BOOL updated = FALSE;
+            if (dirty_valid) {
+                UPDATELAYEREDWINDOWINFO info = {0};
+                info.cbSize = sizeof info;
+                info.hdcDst = screen;
+                info.pptDst = &dest;
+                info.psize = &size;
+                info.hdcSrc = P.rack_img.dc;
+                info.pptSrc = &src;
+                info.pblend = &blend;
+                info.dwFlags = ULW_ALPHA;
+                info.prcDirty = &dirty;
+                updated = UpdateLayeredWindowIndirect(h, &info);
+            }
+            if (!updated)
+                UpdateLayeredWindow(h, screen, &dest, &size, P.rack_img.dc, &src, 0, &blend, ULW_ALPHA);
             ReleaseDC(NULL, screen);
         }
     }
@@ -900,7 +1031,8 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             if (reorder && from && to && from != to) {
                 rack_move(from, to);
                 P.rack_selected = rack_index(from);
-                P.rack_first = P.rack_selected;
+                if (P.rack_selected < P.rack_first || P.rack_selected >= P.rack_first + rack_slots())
+                    P.rack_first = P.rack_selected;
             } else if (!reorder && from && from == to) {
                 rack_restore(from);
                 SetForegroundWindow(from->hwnd);
@@ -1048,6 +1180,8 @@ static void rack_store(Pin *p, RECT restore)
         return;
     }
     p->restore_rect = restore;
+    p->rack_shift_px = 0.f;
+    p->rack_shift_start = 0;
     p->rack_sway_start = GetTickCount64();
     p->rack_swaying = true;
     rack_insert(p, at);
@@ -1379,6 +1513,8 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             if (!P.rack || !IsWindowVisible(P.rack))
                 rack_show(h);
+            else if (P.rack_open && !P.rack_global_hidden && rack_edge_hot(c, NULL))
+                rack_track();
         }
         return 0;
     case WM_LBUTTONUP:
