@@ -282,7 +282,7 @@ static int formula_service(void)
         if (!available) {
             if (GetTickCount() - idle >= FORMULA_SERVICE_IDLE_MS)
                 break;
-            Sleep(50);
+            Sleep(100);
             continue;
         }
         FormulaRequest req;
