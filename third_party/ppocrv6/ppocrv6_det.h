@@ -15,7 +15,7 @@ struct context;
 context * init(const char * path, int n_threads, bool prefer_vulkan);
 void free(context * ctx);
 std::vector<box> detect_raw(context * ctx, const uint8_t * pixels, int width, int height, int channels,
-                            float threshold = 0.3f);
+                            float threshold = 0.3f, bool bgra = false);
 const float * last_probability(const context * ctx, int * height, int * width);
 // Intermediate copies are opt-in: set CRISPEMBED_PPOCRV6_DET_CAPTURE_STAGES=1.
 // DET_GRAPH_COMPARE also enables capture and runs the CPU reference. Graph

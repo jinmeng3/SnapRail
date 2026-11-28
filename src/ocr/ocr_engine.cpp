@@ -136,21 +136,35 @@ bool load_bitmap(const char *path, std::vector<uint8_t> &rgb, int &width, int &h
     return true;
 }
 
-// Match the original detector's detect_file geometry, while keeping decoding
-// inside the bridge and retaining the full-resolution pixels for line crops.
-std::vector<ppocrv6_det::box> detect(Context &ctx, const uint8_t *rgb, int w, int h) {
+void compact_bgra_to_rgb(uint8_t *pixels, size_t count) {
+    // Compact forward: each RGB write ends before the next unread BGRA pixel.
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t b = pixels[4 * i], g = pixels[4 * i + 1], r = pixels[4 * i + 2];
+        pixels[3 * i] = r;
+        pixels[3 * i + 1] = g;
+        pixels[3 * i + 2] = b;
+    }
+}
+
+// Resize detector input while preserving the caller's full-resolution pixels for line crops.
+std::vector<ppocrv6_det::box> detect(Context &ctx, const uint8_t *pixels, int w, int h, int channels, bool bgra) {
     const float scale = std::min(1.0f, 960.0f / float(std::max(w, h)));
     const int rw = std::max(32, int(std::floor(w * scale / 32.0f + 0.5f)) * 32);
     const int rh = std::max(32, int(std::floor(h * scale / 32.0f + 0.5f)) * 32);
     std::vector<uint8_t> resized;
-    const uint8_t *input = rgb;
+    const uint8_t *input = pixels;
+    int input_channels = channels;
+    bool input_bgra = bgra;
     if (rw != w || rh != h) {
         resized.resize(static_cast<size_t>(rw) * rh * 3);
         ocr_resize_prepare(ctx.resize_plan, w, rw);
-        ocr_resize_rgb(resized.data(), rgb, w, h, rw, rh, ctx.resize_plan.columns.data());
+        if (bgra) ocr_resize_bgra_rgb(resized.data(), pixels, w, h, rw, rh, ctx.resize_plan.columns.data());
+        else ocr_resize_rgb(resized.data(), pixels, w, h, rw, rh, ctx.resize_plan.columns.data());
         input = resized.data();
+        input_channels = 3;
+        input_bgra = false;
     }
-    auto boxes = ppocrv6_det::detect_raw(ctx.detector.get(), input, rw, rh, 3, 0.2f);
+    auto boxes = ppocrv6_det::detect_raw(ctx.detector.get(), input, rw, rh, input_channels, 0.2f, input_bgra);
     const float sx = float(w) / rw, sy = float(h) / rh;
     for (auto &b : boxes) {
         b.x *= sx; b.w *= sx;
@@ -175,8 +189,8 @@ bool detector_succeeded(const Context &ctx) {
 
 
 enum class RunStatus { success, invalid_input, inference_failure };
-RunStatus run(Context &ctx, const uint8_t *rgb, int width, int height) {
-    auto boxes = detect(ctx, rgb, width, height);
+RunStatus run(Context &ctx, const uint8_t *source_pixels, int width, int height, int source_channels, bool bgra) {
+    auto boxes = detect(ctx, source_pixels, width, height, source_channels, bgra);
     if (!detector_succeeded(ctx)) return RunStatus::inference_failure;
     if (boxes.empty()) return RunStatus::success;
     if (boxes.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return RunStatus::invalid_input;
@@ -242,9 +256,14 @@ RunStatus run(Context &ctx, const uint8_t *rgb, int width, int height) {
             const auto &b = boxes[i];
             int cw = 0, ch = 0;
             const bool quad = std::hypot(b.qx[1] - b.qx[0], b.qy[1] - b.qy[0]) > 1.0f;
-            auto crop = quad ? ocr_crop::extract_quad(rgb, width, height, 3, b.qx, b.qy, 2, &cw, &ch)
-                             : ocr_crop::extract(rgb, width, height, 3, int(b.x), int(b.y), int(b.w), int(b.h),
+            auto crop = quad ? ocr_crop::extract_quad(source_pixels, width, height, source_channels, b.qx, b.qy, 2, &cw, &ch)
+                             : ocr_crop::extract(source_pixels, width, height, source_channels, int(b.x), int(b.y), int(b.w), int(b.h),
                                                  2, &cw, &ch);
+            if (bgra && !crop.empty()) {
+                const size_t crop_pixels = static_cast<size_t>(cw) * ch;
+                compact_bgra_to_rgb(crop.data(), crop_pixels);
+                crop.resize(crop_pixels * 3);
+            }
             if (crop.empty() || cw <= 0 || ch <= 0) return fail();
             orientations[i] = ocr_crop::orient_180_rgb_info(crop, cw, ch);
             widths.push_back(cw);
@@ -295,8 +314,7 @@ RunStatus run(Context &ctx, const uint8_t *rgb, int width, int height) {
     return RunStatus::success;
 }
 
-bool load_bgra(Context &ctx, const uint8_t *pixels, int width, int height,
-               size_t stride_bytes, size_t data_bytes) {
+bool valid_bgra(const uint8_t *pixels, int width, int height, size_t stride_bytes, size_t data_bytes) {
     if (!pixels || width <= 0 || height <= 0 || width > 32768 || height > 32768) return false;
     const size_t row_bytes = static_cast<size_t>(width) * 4;
     const size_t rows = static_cast<size_t>(height - 1);
@@ -304,7 +322,14 @@ bool load_bgra(Context &ctx, const uint8_t *pixels, int width, int height,
     if (pixel_count > uint64_t(std::numeric_limits<int>::max()) / 3 || stride_bytes < row_bytes ||
         rows > (std::numeric_limits<size_t>::max() - row_bytes) / stride_bytes ||
         data_bytes < rows * stride_bytes + row_bytes) return false;
-    ctx.rgb.resize(static_cast<size_t>(pixel_count) * 3);
+    return true;
+}
+
+bool load_bgra(Context &ctx, const uint8_t *pixels, int width, int height,
+               size_t stride_bytes, size_t data_bytes) {
+    if (!valid_bgra(pixels, width, height, stride_bytes, data_bytes)) return false;
+    const size_t pixel_count = static_cast<size_t>(width) * height;
+    ctx.rgb.resize(pixel_count * 3);
     for (int y = 0; y < height; ++y)
         pixel_bgra_to_rgb(ctx.rgb.data() + static_cast<size_t>(y) * width * 3,
                           pixels + static_cast<size_t>(y) * stride_bytes, static_cast<size_t>(width));
@@ -381,12 +406,22 @@ extern "C" const SnipliteOcrResult *sniplite_ocr_run(void *context, const char *
     int width = 0, height = 0;
     return run_request(context, count,
         [bitmap_path, &width, &height](Context &ctx) { return load_bitmap(bitmap_path, ctx.rgb, width, height); },
-        [&width, &height](Context &ctx) { return run(ctx, ctx.rgb.data(), width, height); });
+        [&width, &height](Context &ctx) { return run(ctx, ctx.rgb.data(), width, height, 3, false); });
 }
 
 extern "C" const SnipliteOcrResult *sniplite_ocr_run_bgra(void *context, const unsigned char *pixels,
     int width, int height, size_t stride_bytes, size_t data_bytes, int *count) {
     return run_request(context, count,
-        [=](Context &ctx) { return load_bgra(ctx, pixels, width, height, stride_bytes, data_bytes); },
-        [=](Context &ctx) { return run(ctx, ctx.rgb.data(), width, height); });
+        [=](Context &ctx) {
+            if (!valid_bgra(pixels, width, height, stride_bytes, data_bytes)) return false;
+            if (stride_bytes == static_cast<size_t>(width) * 4) {
+                std::vector<uint8_t>().swap(ctx.rgb);
+                return true;
+            }
+            return load_bgra(ctx, pixels, width, height, stride_bytes, data_bytes);
+        },
+        [=](Context &ctx) {
+            if (stride_bytes == static_cast<size_t>(width) * 4) return run(ctx, pixels, width, height, 4, true);
+            return run(ctx, ctx.rgb.data(), width, height, 3, false);
+        });
 }

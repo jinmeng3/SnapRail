@@ -976,7 +976,7 @@ void free(context * c) {
     delete c;
 }
 
-std::vector<box> detect_raw(context * c, const uint8_t * px, int w, int h, int channels, float threshold) {
+std::vector<box> detect_raw(context * c, const uint8_t * px, int w, int h, int channels, float threshold, bool bgra) {
     if (!c) return {};
     // sniplite: a failed run must not expose the previous probability map.
     c->last_prob.clear();
@@ -990,14 +990,15 @@ std::vector<box> detect_raw(context * c, const uint8_t * px, int w, int h, int c
     const auto started = std::chrono::steady_clock::now();
     std::vector<float> input((size_t)3 * h * w);
 #if defined(SNIPLITE_OCR_PREPROCESS)
-    ocr_normalize_rgb(input.data(), px, (size_t)h * w, channels);
+    if (bgra) ocr_normalize_bgra(input.data(), px, (size_t)h * w);
+    else ocr_normalize_rgb(input.data(), px, (size_t)h * w, channels);
 #else
     static constexpr float mean[3] = { 0.485f, 0.456f, 0.406f };
     static constexpr float stdev[3] = { 0.229f, 0.224f, 0.225f };
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
             for (int ch = 0; ch < 3; ch++) {
-                const int src_ch = 2 - ch; // official detector transform decodes BGR
+                const int src_ch = bgra ? ch : 2 - ch;
                 input[(size_t)ch * h * w + y * w + x] =
                     (px[((size_t)y * w + x) * channels + std::min(src_ch, channels - 1)] / 255.0f - mean[ch]) /
                     stdev[ch];
