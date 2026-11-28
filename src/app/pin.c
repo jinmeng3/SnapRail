@@ -25,8 +25,7 @@
 #define RACK_PEEK_MS 2500
 #define WM_APP_OUTLINE (WM_APP + 7)
 enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_RESET, CM_TOP_ALL, CM_TOP, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS, CM_RACK, CM_STORE };
-enum { RACK_PAD = 16, RACK_STEP = 174, RACK_CARD_MAX_W = 144, RACK_CARD_MAX_H = 110,
-       RACK_PHOTO_MAX_W = 136, RACK_PHOTO_MAX_H = 80, RACK_PIN_OFFSET = 16 };
+enum { RACK_PAD = 16, RACK_STEP = 190, RACK_CARD_MAX_W = 164, RACK_CARD_MAX_H = 98, RACK_CARD_FRAME = 4, RACK_PIN_OFFSET = 10, RACK_ROPE_TOP = 50, RACK_ROPE_SAG = 12 };
 typedef struct Pin {
     HWND hwnd; /* NULL: the window is gone, a save still holds the picture */
     Img img;
@@ -63,7 +62,7 @@ static struct {
     bool rack_tracking;
     Img rack_img;
     Img pin_frame;
-    HFONT rack_font, rack_small, rack_hint;
+    HFONT rack_font, rack_hint;
     HPEN rack_rope_pen;
     bool rack_reorder;
     POINT rack_down_pt;
@@ -201,16 +200,13 @@ static int rack_slot_center(int slot, int width)
 
 static void rack_card_size(Pin *p, int *width, int *height)
 {
-    int inset = rack_px(4);
-    if (!p || p->thumb.w <= 0 || p->thumb.h <= 0) {
-        *width = rack_px(RACK_CARD_MAX_W);
-        *height = rack_px(RACK_CARD_MAX_H);
+    if (!p || p->thumb.w < 1 || p->thumb.h < 1) {
+        *width = rack_px(RACK_CARD_MAX_W + 2 * RACK_CARD_FRAME);
+        *height = rack_px(RACK_CARD_MAX_H + 2 * RACK_CARD_FRAME);
         return;
     }
-    float fit = fminf((float)rack_px(RACK_PHOTO_MAX_W) / p->thumb.w,
-                      (float)rack_px(RACK_PHOTO_MAX_H) / p->thumb.h);
-    *width = MAXI(rack_px(96), (int)lroundf(p->thumb.w * fit)) + inset * 2;
-    *height = (int)lroundf(p->thumb.h * fit) + inset * 2 + rack_px(22);
+    *width = p->thumb.w + rack_px(2 * RACK_CARD_FRAME);
+    *height = p->thumb.h + rack_px(2 * RACK_CARD_FRAME);
 }
 
 static void rack_rope_bounds(int width, int *left, int *right)
@@ -225,8 +221,8 @@ static int rack_rope_y(int x, int width)
     rack_rope_bounds(width, &left, &right);
     float t = (float)(x - left) / (float)(right - left);
     t = fmaxf(0.f, fminf(1.f, t));
-    float sag = 4.f * t * (1.f - t) * rack_px(30);
-    int base = P.rack_bottom ? rack_px(RACK_WINDOW_H - 10) : rack_px(10);
+    float sag = 4.f * t * (1.f - t) * rack_px(RACK_ROPE_SAG);
+    int base = P.rack_bottom ? rack_px(RACK_WINDOW_H - RACK_ROPE_TOP) : rack_px(RACK_ROPE_TOP);
     return base + (P.rack_bottom ? -(int)lroundf(sag) : (int)lroundf(sag));
 }
 
@@ -529,6 +525,8 @@ static void rack_dismiss(void)
             rack_restore(p);
 }
 
+static Img rack_supersample;
+
 static void rack_box(HDC dc, RECT r, COLORREF fill, COLORREF edge, int radius)
 {
     HGDIOBJ brush = SelectObject(dc, GetStockObject(DC_BRUSH));
@@ -549,9 +547,9 @@ static void rack_rope_stroke(HDC dc, int width, int offset, COLORREF color)
     int span = right - left;
     if (span <= 0)
         return;
-    int base = P.rack_bottom ? rack_px(RACK_WINDOW_H - 10) : rack_px(10);
+    int base = P.rack_bottom ? rack_px(RACK_WINDOW_H - RACK_ROPE_TOP) : rack_px(RACK_ROPE_TOP);
     int direction = P.rack_bottom ? -1 : 1;
-    int control = rack_px(28) * 4 / 3;
+    int control = rack_px(RACK_ROPE_SAG) * 4 / 3;
     int y = base + offset, cy = y + direction * control;
     POINT curve[] = {{left, y}, {left + span / 3, cy}, {right - span / 3, cy}, {right, y}};
     HGDIOBJ old = NULL;
@@ -572,38 +570,59 @@ static void rack_paint(HWND h)
     HDC target = BeginPaint(h, &ps);
     RECT rc;
     GetClientRect(h, &rc);
+    if (rc.right <= 0 || rc.bottom <= 0) {
+        EndPaint(h, &ps);
+        return;
+    }
     if (P.rack_img.w != rc.right || P.rack_img.h != rc.bottom) {
         img_destroy(&P.rack_img);
         if (!img_create(&P.rack_img, rc.right, rc.bottom)) {
-            HGDIOBJ brush = SelectObject(target, GetStockObject(DC_BRUSH));
-            SetDCBrushColor(target, RGB(1, 0, 1));
-            FillRect(target, &ps.rcPaint, GetStockObject(DC_BRUSH));
-            SelectObject(target, brush);
             EndPaint(h, &ps);
             return;
         }
+        memset(P.rack_img.px, 0, (size_t)rc.right * rc.bottom * sizeof(*P.rack_img.px));
     }
+    const int aa_scale = 2;
+    if (rack_supersample.w != rc.right * aa_scale || rack_supersample.h != rc.bottom * aa_scale) {
+        img_destroy(&rack_supersample);
+        img_create(&rack_supersample, rc.right * aa_scale, rc.bottom * aa_scale);
+    }
+    int scale = rack_supersample.dc ? aa_scale : 1;
+    HDC dc = scale == aa_scale ? rack_supersample.dc : P.rack_img.dc;
+
     int dpi = (int)GetDpiForWindow(h);
     if (dpi != P.rack_dpi) {
         DeleteObject(P.rack_font);
-        DeleteObject(P.rack_small);
         DeleteObject(P.rack_hint);
         P.rack_font = CreateFontW(-rack_px(14), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                                   CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
-        P.rack_small = CreateFontW(-rack_px(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                   CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
         P.rack_hint = CreateFontW(-rack_px(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                                   CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
         DeleteObject(P.rack_rope_pen);
-        LOGBRUSH rope_brush = {BS_SOLID, RGB(178, 150, 111), 0};
+        LOGBRUSH rope_brush = {BS_SOLID, RGB(190, 204, 222), 0};
         P.rack_rope_pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND,
-                                       rack_px(4), &rope_brush, 0, NULL);
+                                       rack_px(2), &rope_brush, 0, NULL);
         P.rack_dpi = dpi;
     }
-    HDC dc = P.rack_img.dc;
+
     int saved = SaveDC(dc);
-    if (saved)
-        IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
+    if (!saved) {
+        EndPaint(h, &ps);
+        return;
+    }
+    if (scale > 1) {
+        SetMapMode(dc, MM_ANISOTROPIC);
+        SetWindowExtEx(dc, 1, 1, NULL);
+        SetViewportExtEx(dc, scale, scale, NULL);
+    }
+    RECT dirty = ps.rcPaint;
+    if (dirty.right <= dirty.left || dirty.bottom <= dirty.top)
+        dirty = rc;
+    dirty.left = CLAMPI(dirty.left, 0, rc.right);
+    dirty.top = CLAMPI(dirty.top, 0, rc.bottom);
+    dirty.right = CLAMPI(dirty.right, dirty.left, rc.right);
+    dirty.bottom = CLAMPI(dirty.bottom, dirty.top, rc.bottom);
+    IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
     HGDIOBJ font = SelectObject(dc, P.rack_font);
     HGDIOBJ pen = SelectObject(dc, GetStockObject(DC_PEN));
     SetBkMode(dc, TRANSPARENT);
@@ -611,11 +630,7 @@ static void rack_paint(HWND h)
     FillRect(dc, &rc, GetStockObject(DC_BRUSH));
 
     int count = rack_count(), slots = rack_visible_slots();
-    WCHAR text[64];
-    rack_rope_stroke(dc, rc.right, rack_px(1), RGB(145, 123, 92));
-    rack_rope_stroke(dc, rc.right, 0, RGB(178, 150, 111));
-    rack_rope_stroke(dc, rc.right, -rack_px(1), RGB(238, 220, 190));
-
+    rack_rope_stroke(dc, rc.right, 0, RGB(190, 204, 222));
 
     if (!count) {
         int cx = rc.right / 2, cy = rack_px(96);
@@ -635,49 +650,36 @@ static void rack_paint(HWND h)
             Pin *p = P.rack_items[index];
             RECT card = rack_card_rect(slot, rc);
             int cx = (card.left + card.right) / 2;
-            bool hot = P.rack_hover == slot + 3, pressed = hot && P.rack_pressed == slot + 3;
             bool selected = index == P.rack_selected;
+            bool hot = P.rack_hover == slot + 3, pressed = hot && P.rack_pressed == slot + 3;
             int rope = rack_rope_y(cx, rc.right);
             int edge = P.rack_bottom ? card.bottom : card.top;
-            SetDCPenColor(dc, RGB(228, 214, 192));
-            MoveToEx(dc, cx + rack_px(1), rope + rack_px(1), NULL);
-            LineTo(dc, cx + rack_px(1), edge + (P.rack_bottom ? -rack_px(5) : rack_px(5)));
-            SetDCPenColor(dc, RGB(143, 119, 86));
-            MoveToEx(dc, cx, rope, NULL);
-            LineTo(dc, cx, edge);
-            RECT peg = {cx - rack_px(7), P.rack_bottom ? edge - rack_px(12) : edge - rack_px(18),
-                        cx + rack_px(7), P.rack_bottom ? edge + rack_px(18) : edge + rack_px(12)};
-            rack_box(dc, peg, RGB(198, 153, 91), RGB(137, 96, 48), 5);
-            SetDCPenColor(dc, RGB(238, 207, 157));
-            MoveToEx(dc, cx - rack_px(3), peg.top + rack_px(3), NULL);
-            LineTo(dc, cx - rack_px(3), peg.bottom - rack_px(3));
-            SetDCPenColor(dc, RGB(112, 99, 83));
-            MoveToEx(dc, cx - rack_px(4), (peg.top + peg.bottom) / 2, NULL);
-            LineTo(dc, cx + rack_px(4), (peg.top + peg.bottom) / 2);
-            SetDCPenColor(dc, RGB(242, 237, 226));
-            MoveToEx(dc, cx - rack_px(3), (peg.top + peg.bottom) / 2 + rack_px(1), NULL);
-            LineTo(dc, cx + rack_px(3), (peg.top + peg.bottom) / 2 + rack_px(1));
 
             COLORREF bg = pressed ? RGB(248, 250, 255) : RGB(255, 255, 255);
-            COLORREF border = selected || hot ? RGB(104, 143, 224) : RGB(226, 228, 231);
-            RECT shadow = {card.left + rack_px(2), card.top + rack_px(4), card.right + rack_px(2), card.bottom + rack_px(4)};
-            rack_box(dc, shadow, RGB(225, 228, 233), RGB(225, 228, 233), 12);
-            rack_box(dc, card, bg, border, 12);
-            RECT photo = {card.left + rack_px(4), card.top + rack_px(4), card.right - rack_px(4), card.bottom - rack_px(26)};
-            rack_box(dc, photo, RGB(255, 255, 255), RGB(235, 236, 238), 8);
-            float fit = fminf((float)(photo.right - photo.left) / p->thumb.w,
-                              (float)(photo.bottom - photo.top) / p->thumb.h);
-            int w = MAXI(1, (int)lroundf(p->thumb.w * fit));
-            int height = MAXI(1, (int)lroundf(p->thumb.h * fit));
-            int x = (photo.left + photo.right - w) / 2;
-            int y = (photo.top + photo.bottom - height) / 2;
-            StretchBlt(dc, x, y, w, height, p->thumb.dc, 0, 0, p->thumb.w, p->thumb.h, SRCCOPY);
-            WCHAR dimensions[32];
-            wsprintfW(dimensions, L"%d \x00D7 %d", p->img.w, p->img.h);
-            RECT label = {card.left + rack_px(6), card.bottom - rack_px(23), card.right - rack_px(6), card.bottom - rack_px(4)};
-            SetTextColor(dc, RGB(112, 120, 132));
-            SelectObject(dc, P.rack_small);
-            DrawTextW(dc, dimensions, -1, &label, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            COLORREF border = selected || hot ? RGB(104, 143, 224) : RGB(255, 255, 255);
+            RECT shadow = {card.left + rack_px(2), card.top + rack_px(3), card.right + rack_px(2), card.bottom + rack_px(3)};
+            rack_box(dc, shadow, RGB(35, 39, 45), RGB(35, 39, 45), 8);
+            rack_box(dc, card, bg, border, 8);
+            RECT photo = {card.left + rack_px(RACK_CARD_FRAME), card.top + rack_px(RACK_CARD_FRAME),
+                          card.right - rack_px(RACK_CARD_FRAME), card.bottom - rack_px(RACK_CARD_FRAME)};
+            int photo_state = SaveDC(dc);
+            HRGN photo_clip = photo_state ? CreateRoundRectRgn(photo.left * scale, photo.top * scale,
+                                                               photo.right * scale, photo.bottom * scale,
+                                                               rack_px(6) * scale, rack_px(6) * scale) : NULL;
+            if (photo_clip)
+                SelectClipRgn(dc, photo_clip);
+            StretchBlt(dc, photo.left, photo.top, photo.right - photo.left, photo.bottom - photo.top,
+                       p->thumb.dc, 0, 0, p->thumb.w, p->thumb.h, SRCCOPY);
+            if (photo_state)
+                RestoreDC(dc, photo_state);
+            if (photo_clip)
+                DeleteObject(photo_clip);
+
+            RECT peg = {cx - rack_px(4), P.rack_bottom ? edge - rack_px(7) : rope - rack_px(3),
+                        cx + rack_px(4), P.rack_bottom ? rope + rack_px(3) : edge + rack_px(7)};
+            rack_box(dc, peg, RGB(246, 249, 253), RGB(183, 197, 214), 4);
+            RECT grip = {cx - rack_px(1), peg.top + rack_px(4), cx + rack_px(2), peg.bottom - rack_px(4)};
+            rack_box(dc, grip, RGB(190, 210, 238), RGB(190, 210, 238), 2);
         }
     }
 
@@ -685,9 +687,11 @@ static void rack_paint(HWND h)
         RECT b = rack_button(i);
         bool enabled = i == 2 || (i == 0 ? P.rack_first > 0 : P.rack_first + slots < count);
         bool hot = P.rack_hover == i && enabled, pressed = hot && P.rack_pressed == i;
-        COLORREF bg = i == 2 && hot ? RGB(255, 235, 237) : pressed ? RGB(224, 232, 248) : hot ? RGB(236, 241, 250) : RGB(250, 251, 253);
+        if (!hot && !pressed)
+            continue;
+        COLORREF bg = i == 2 ? RGB(255, 235, 237) : pressed ? RGB(224, 232, 248) : RGB(236, 241, 250);
         rack_box(dc, b, bg, bg, 8);
-        SetDCPenColor(dc, !enabled ? RGB(198, 204, 215) : i == 2 && hot ? RGB(195, 62, 79) : RGB(83, 97, 122));
+        SetDCPenColor(dc, i == 2 ? RGB(195, 62, 79) : RGB(83, 97, 122));
         int x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2, d = rack_px(4);
         if (i == 2) {
             MoveToEx(dc, x - d, y - d, NULL); LineTo(dc, x + d + 1, y + d + 1);
@@ -698,28 +702,49 @@ static void rack_paint(HWND h)
             Polyline(dc, arrow, COUNTOF(arrow));
         }
     }
-    SelectObject(dc, P.rack_small);
-    int footer_y = P.rack_bottom ? rack_px(8) : rc.bottom - rack_px(34);
-    RECT help_chip = {rack_px(12), footer_y, rack_px(252), footer_y + rack_px(28)};
-    rack_box(dc, help_chip, RGB(245, 247, 250), RGB(232, 235, 240), 8);
-    RECT footer = {help_chip.left + rack_px(8), help_chip.top, help_chip.right - rack_px(8), help_chip.bottom};
-    SetTextColor(dc, RGB(132, 142, 160));
-    DrawTextW(dc, T(RACK_HELP), -1, &footer, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-    RECT page = {rc.right - rack_px(164), footer_y, rc.right - rack_px(84), footer_y + rack_px(28)};
-    if (count)
-        wsprintfW(text, L"%d\x2013%d / %d", P.rack_first + 1, MINI(P.rack_first + slots, count), count);
-    else
-        lstrcpyW(text, L"0 / 0");
-    rack_box(dc, page, RGB(245, 247, 250), RGB(232, 235, 240), 8);
-    SetTextColor(dc, RGB(91, 105, 124));
-    DrawTextW(dc, text, -1, &page, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-    SelectObject(dc, pen);
-    if (saved)
-        RestoreDC(dc, saved);
-    else
-        SelectObject(dc, font);
-    BitBlt(target, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
-           ps.rcPaint.bottom - ps.rcPaint.top, dc, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+    RestoreDC(dc, saved);
+
+    Img *source = scale == aa_scale ? &rack_supersample : &P.rack_img;
+    const uint32_t key = (uint32_t)RGB(1, 0, 1);
+    const unsigned samples = (unsigned)(scale * scale);
+    for (int y = dirty.top; y < dirty.bottom; y++) {
+        const uint32_t *row = source->px + (size_t)(y * scale) * source->w;
+        uint32_t *out = P.rack_img.px + (size_t)y * rc.right;
+        for (int x = dirty.left; x < dirty.right; x++) {
+            unsigned covered = 0, red = 0, green = 0, blue = 0;
+            for (int sy = 0; sy < scale; sy++) {
+                const uint32_t *pixel = row + (size_t)sy * source->w + x * scale;
+                for (int sx = 0; sx < scale; sx++) {
+                    uint32_t color = pixel[sx] & 0x00FFFFFFu;
+                    if (color == key)
+                        continue;
+                    covered++;
+                    red += (color >> 16) & 255u;
+                    green += (color >> 8) & 255u;
+                    blue += color & 255u;
+                }
+            }
+            out[x] = ((covered * 255u + samples / 2u) / samples << 24) |
+                     ((red + samples / 2u) / samples << 16) |
+                     ((green + samples / 2u) / samples << 8) |
+                     ((blue + samples / 2u) / samples);
+        }
+    }
+
+    RECT window;
+    if (GetWindowRect(h, &window)) {
+        POINT dest = {window.left, window.top}, src = {0, 0};
+        SIZE size = {rc.right, rc.bottom};
+        BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        HDC screen = GetDC(NULL);
+        if (screen) {
+            UpdateLayeredWindow(h, screen, &dest, &size, P.rack_img.dc, &src, 0, &blend, ULW_ALPHA);
+            ReleaseDC(NULL, screen);
+        }
+    }
+    (void)target;
+    (void)font;
+    (void)pen;
     EndPaint(h, &ps);
 }
 
@@ -901,10 +926,10 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         DeleteObject(P.rack_rope_pen);
         P.rack_rope_pen = NULL;
         img_destroy(&P.rack_img);
+        img_destroy(&rack_supersample);
         DeleteObject(P.rack_font);
-        DeleteObject(P.rack_small);
         DeleteObject(P.rack_hint);
-        P.rack_font = P.rack_small = P.rack_hint = NULL;
+        P.rack_font = P.rack_hint = NULL;
         P.rack_dpi = 0;
         P.rack_hover = P.rack_pressed = -1;
         P.rack_tracking = false;
@@ -938,7 +963,6 @@ static bool rack_show(HWND pin)
                                 P.daemon, NULL, P.inst, NULL);
         if (!P.rack)
             return false;
-        SetLayeredWindowAttributes(P.rack, RGB(1, 0, 1), 0, LWA_COLORKEY);
         SetWindowPos(P.rack, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
@@ -972,7 +996,7 @@ static void rack_store(Pin *p, RECT restore)
         at += q->stored;
     if (q != p || !rack_reserve(P.rack_count + 1))
         return;
-    float fit = fminf((float)rack_px(112) / p->img.w, (float)rack_px(90) / p->img.h);
+    float fit = fminf((float)rack_px(RACK_CARD_MAX_W) / p->img.w, (float)rack_px(RACK_CARD_MAX_H) / p->img.h);
     int w = MAXI(1, (int)lroundf(p->img.w * fit)), h = MAXI(1, (int)lroundf(p->img.h * fit));
     if (!img_create(&p->thumb, w, h))
         return;
