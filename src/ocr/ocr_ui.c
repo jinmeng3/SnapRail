@@ -104,7 +104,7 @@ static bool qr_open_web_url(HWND owner, const WCHAR *url)
 #define PANEL_CLASS L"sniplite.text"
 #define NOTICE_CLASS L"sniplite.notice"
 #define HUB_CLASS L"sniplite.ocr"
-#define HELPER_IDLE_MS 30000 /* how long a helper with nothing to do stays */
+#define HELPER_IDLE_MS 15000 /* how long a helper with nothing to do stays */
 
 enum { OP_PANEL = 1, OP_COPY, OP_HIDE };
 

@@ -2,7 +2,7 @@
 #include "common.h"
 
 enum { FORMULA_GET_OK, FORMULA_GET_CHECK, FORMULA_GET_WRITE, FORMULA_GET_CANCEL, FORMULA_GET_SOURCE };
-#define FORMULA_SERVICE_IDLE_MS 60000u
+#define FORMULA_SERVICE_IDLE_MS 15000u
 typedef struct { uint32_t w, h, backend; } FormulaRequest;
 typedef struct { uint32_t code, bytes; } FormulaReply;
 
