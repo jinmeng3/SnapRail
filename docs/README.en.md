@@ -49,16 +49,16 @@ QR used the same test code; OCR used a 1000×260 RGB image with one text line; F
 
 ## Download
 
-Get the current version from [GitHub Releases](https://github.com/jinmeng3/sniplite/releases). Version 1.5.1.7 provides an installer and seven portable ZIPs:
+Get the current version from [GitHub Releases](https://github.com/jinmeng3/sniplite/releases). Version 1.5.1.8 provides an installer and seven portable ZIPs:
 
-- [Windows installer](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_win_setup_amd64.exe)
-- [QR portable package](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_1.5.1.7_portable_QR_x64.zip)
-- [QR + OCR CPU](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_1.5.1.7_portable_QR_OCR_CPU_x64.zip)
-- [QR + OCR AVX2](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_1.5.1.7_portable_QR_OCR_AVX2_x64.zip)
-- [QR + OCR Vulkan](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_1.5.1.7_portable_QR_OCR_Vulkan_x64.zip)
-- [QR + OCR + FormulaNet CPU](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_1.5.1.7_portable_QR_OCR_FormulaNet_CPU_x64.zip)
-- [QR + OCR + FormulaNet AVX2](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_1.5.1.7_portable_QR_OCR_FormulaNet_AVX2_x64.zip)
-- [QR + OCR + FormulaNet Vulkan](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.7/sniplite_1.5.1.7_portable_QR_OCR_FormulaNet_Vulkan_x64.zip)
+- [Windows installer](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_win_setup_amd64.exe)
+- [QR portable package](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_1.5.1.8_portable_QR_x64.zip)
+- [QR + OCR CPU](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_1.5.1.8_portable_QR_OCR_CPU_x64.zip)
+- [QR + OCR AVX2](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_1.5.1.8_portable_QR_OCR_AVX2_x64.zip)
+- [QR + OCR Vulkan](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_1.5.1.8_portable_QR_OCR_Vulkan_x64.zip)
+- [QR + OCR + FormulaNet CPU](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_1.5.1.8_portable_QR_OCR_FormulaNet_CPU_x64.zip)
+- [QR + OCR + FormulaNet AVX2](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_1.5.1.8_portable_QR_OCR_FormulaNet_AVX2_x64.zip)
+- [QR + OCR + FormulaNet Vulkan](https://github.com/jinmeng3/sniplite/releases/download/v1.5.1.8/sniplite_1.5.1.8_portable_QR_OCR_FormulaNet_Vulkan_x64.zip)
 
 Extract the ZIP and run `SnapRail.exe`. The `SnapRail-cli.com` companion provides command-line features; it is included in the QR ZIPs and is a separate download for single-file portable builds. Keep it beside the app. Portable builds can download or remove OCR from the OCR tab in Preferences. After checking for updates in the Update tab, portable builds can download and replace existing program files locally; optional OCR and formula model folders are preserved. The QR helper can also be installed or removed from the QR tab. Portable builds can enable “Start with Windows” in Preferences. The shortcut points to the current program location, so do not move or rename its directory afterward. If you move it, turn the option off and on again to update the shortcut.
 
@@ -109,7 +109,7 @@ Select an area and click the text recognition button or press `Ctrl+O`. Results 
 
 ### How do I translate OCR text from English to Chinese?
 
-The OCR result panel can translate recognized English text to Chinese and toggle back to the original. Table translation uses column headers for context while preserving row and column structure. All six OCR portable packages and the installer now include the Q8_0 model (about 83 MiB) and translation engine; the QR-only package excludes translation. The model is from [Helsinki-NLP/opus-mt-en-zh](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh) under Apache-2.0; each portable package’s `translation/` directory includes its license and source notice.
+The OCR result panel can translate recognized English text to Chinese and toggle back to the original. Table translation uses column headers for context while preserving row and column structure. For prose, single OCR line breaks are joined as spaces while blank paragraph breaks are preserved. All six OCR portable packages and the installer now include the Q8_0 model (about 83 MiB) and translation engine; the QR-only package excludes translation. The model is from [Helsinki-NLP/opus-mt-en-zh](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh) under Apache-2.0; each portable package’s `translation/` directory includes its license and source notice.
 
 ### How do I recognize a formula in a screenshot?
 

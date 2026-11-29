@@ -1582,7 +1582,9 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             KillTimer(h, TIMER_REST);
             if (p->rough) {
                 p->rough = false;
-                InvalidateRect(h, NULL, FALSE);
+                RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+                GdiFlush();
+                DwmFlush();
             }
         }
         return 0;

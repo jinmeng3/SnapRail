@@ -563,11 +563,42 @@ static bool word_char(WCHAR c)
     return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9');
 }
 
+static bool paragraph_gap(const OcrLine *prev, const OcrLine *line)
+{
+    int prev_height = prev->rc.bottom - prev->rc.top;
+    int line_height = line->rc.bottom - line->rc.top;
+    int gap = line->rc.top - prev->rc.bottom;
+    return gap > MAXI(2, MINI(prev_height, line_height) / 2);
+}
+
+static bool ascii_lower(WCHAR c)
+{
+    return c >= L'a' && c <= L'z';
+}
+
 void ocr_text(const OcrOut *o, WCHAR between, Str *s)
 {
     for (int i = 0; i < o->n; i++) {
         const OcrLine *line = &o->line[i];
-        if (i) str_addn(s, line->row == o->line[i - 1].row ? &between : L"\r\n", line->row == o->line[i - 1].row ? 1 : 2);
+        const OcrLine *prev = i ? &o->line[i - 1] : NULL;
+        bool same_row = prev && line->row == prev->row;
+        if (same_row) {
+            str_addn(s, &between, 1);
+        } else if (prev) {
+            if (between != L' ')
+                str_addn(s, L"\r\n", 2);
+            else if (paragraph_gap(prev, line))
+                str_addn(s, L"\r\n\r\n", 4);
+            else {
+                const WCHAR *prev_text = o->chars.p + prev->text;
+                const WCHAR *text = o->chars.p + line->text;
+                bool word_break = prev->len > 0 && line->len > 0 && prev_text[prev->len - 1] == L'-' && ascii_lower(text[0]);
+                if (word_break && s->n && s->p[s->n - 1] == L'-')
+                    s->p[--s->n] = 0;
+                else
+                    str_addn(s, L" ", 1);
+            }
+        }
         const WCHAR *text = o->chars.p + line->text;
         for (int j = 0; j < line->len; j++) {
             if (j && ((cjk_char(text[j - 1]) && word_char(text[j])) ||

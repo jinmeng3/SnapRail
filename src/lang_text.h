@@ -1034,7 +1034,7 @@ X(OCR_COPY, "复制", "複製", "Copy", "コピー", "복사", "Copier", "Kopier
 X(OCR_TABLE, "表格", "表格", "Table", "表", "표", "Tableau", "Tabelle", "Tabla")
 X(OCR_TRANSLATE, "翻译", "翻譯", "Translate", "翻訳", "번역", "Traduire", "Übersetzen", "Traducir")
 X(OCR_ORIGINAL, "原文", "原文", "Original", "原文", "원문", "Original", "Original", "Original")
-X(TRANSLATE_WORKING, "正在翻译...", "正在翻譯...", "Translating...", "翻訳中...", "번역 중...", "Traduction...", "Übersetzen...", "Traduciendo...")
+X(TRANSLATE_WORKING, "翻译中", "翻譯中", "Translating", "翻訳中", "번역 중", "Traduction", "Übersetzen", "Traduciendo")
 X(TRANSLATE_FAILED, "翻译失败", "翻譯失敗", "Translation failed", "翻訳に失敗しました", "번역 실패", "Échec de la traduction", "Übersetzung fehlgeschlagen", "Error al traducir")
 X(TRANSLATE_ALREADY_CHINESE, "检测到中文，已跳过翻译", "偵測到中文，已略過翻譯",
   "Chinese text detected; translation skipped", "中国語のテキストを検出したため、翻訳をスキップしました",

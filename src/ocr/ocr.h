@@ -66,8 +66,8 @@ int ocr_helper(int argc, WCHAR **argv); /* body of `SnapRail.exe --ocr` and `--o
  * the lower right corner of the monitor with that point, and the wait until it has faded. */
 void notice_corner(const WCHAR *line, const WCHAR *path, POINT on_monitor, int stay_ms);
 void notice_wait(void);
-/* The text: rows separated by CR LF; lines of one row by `between` (a space, or a
- * tab for pasting into a spreadsheet). */
+/* Text: nearby prose rows join with spaces, paragraph gaps with blank lines;
+ * items within a visual row use `between`. With a tab separator, rows stay CR LF. */
 void ocr_text(const OcrOut *o, WCHAR between, Str *s);
 /* ocr_table.c: the lines as a table, when they stand in columns: the cells of a row
  * separated by tabs, rows by CR LF. px is the picture they were read from (its rules

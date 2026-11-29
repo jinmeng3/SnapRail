@@ -25,6 +25,7 @@
  * SnapRail.exe --ocr-file <picture> [--tab] prints a picture's text instead (UTF-8,
  * on standard output): for scripts. */
 #include "ocr.h"
+#include "ocr_translate_text.h"
 #include "config.h"
 #include "image.h"
 #include "lang.h"
@@ -1449,6 +1450,8 @@ static void panel_translate(void)
         memcpy(source, U.tab.p, ((size_t)n + 1) * sizeof(WCHAR));
     else
         GetWindowTextW(U.edit, source, n + 1);
+    if (!table)
+        ocr_translate_join_lines(source);
     if (!table && text_is_mostly_han(source)) {
         mem_free(source);
         panel_status(T(TRANSLATE_ALREADY_CHINESE));
