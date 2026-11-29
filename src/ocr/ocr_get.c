@@ -9,7 +9,7 @@
 /* The published OCR zip. Its size is used for download progress. */
 #define MODULE_TAG UPDATE_REPO L"/releases/download/v" SNIPLITE_VERSION L"/"
 #define MODULE_PATH MODULE_TAG L"sniplite_ocr.zip"
-#define MODULE_BYTES 10809798u
+#define MODULE_BYTES 10859361u
 #define QR_MODULE_PATH UPDATE_REPO L"/releases/download/v" SNIPLITE_VERSION L"/sniplite_" SNIPLITE_VERSION L"_portable_QR_x64.zip"
 #define QR_ARCHIVE_LIMIT (8u * 1024u * 1024u)
 #define QR_HELPER_SIZE 3248056u

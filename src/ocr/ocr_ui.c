@@ -639,6 +639,7 @@ static struct {
     Str md;
     int pw;       /* the width the panel wants: more for a table */
     int table_px; /* how wide the table's columns are together */
+    int status_right; /* right edge of the footer status text */
     const WCHAR *status; /* a line at the bottom left, or NULL */
     Wire *next;   /* the newest job not started; an older one waiting is dropped */
     bool running; /* the reading thread is at work */
@@ -936,16 +937,22 @@ static void panel_layout(void)
 {
     RECT rc;
     GetClientRect(U.panel, &rc);
-    int bh = px(26), by = rc.bottom - px(44) + (px(44) - bh) / 2, cw = px(84), tw = px(72), mw = px(104), x = rc.right - px(8) - cw, gap = px(8);
-    SetWindowPos(U.copy, NULL, x, by, cw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
-    x -= gap + tw;
-    SetWindowPos(U.table, NULL, x, by, tw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
-    x -= gap + mw;
-    SetWindowPos(U.mark, NULL, x, by, mw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
-    x -= gap + px(84);
-    SetWindowPos(U.translate, NULL, x, by, px(84), bh, SWP_NOZORDER | SWP_NOACTIVATE);
+    int bh = px(26), by = rc.bottom - px(44) + (px(44) - bh) / 2;
+    int widths[] = {px(84), px(72), px(104), px(84)};
+    HWND buttons[] = {U.copy, U.table, U.mark, U.translate};
+    int gap = px(8), x = rc.right - gap;
+    for (int i = 0; i < (int)(sizeof buttons / sizeof buttons[0]); i++) {
+        if (!buttons[i] || !IsWindowVisible(buttons[i]))
+            continue;
+        x -= widths[i];
+        SetWindowPos(buttons[i], NULL, x, by, widths[i], bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        x -= gap;
+    }
+    U.status_right = x;
     if (U.edit)
         SetWindowPos(U.edit, NULL, px(10), px(8), rc.right - px(10) - 1, rc.bottom - px(44) - px(8), SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT bar = {0, rc.bottom - px(44), rc.right, rc.bottom};
+    InvalidateRect(U.panel, &bar, FALSE);
 }
 
 static void panel_paint(HWND h)
@@ -971,9 +978,7 @@ static void panel_paint(HWND h)
         HGDIOBJ old = SelectObject(dc, U.font);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(110, 110, 110));
-        RECT r = {px(12), bar.top, rc.right - px(8) - px(84) - (IsWindowVisible(U.table) ? px(8) + px(72) : 0) -
-                                       (IsWindowVisible(U.mark) ? px(8) + px(104) : 0) -
-                                       (IsWindowVisible(U.translate) ? px(8) + px(84) : 0) - px(8), bar.bottom};
+        RECT r = {px(12), bar.top, MAXI(px(12), U.status_right), bar.bottom};
         DrawTextW(dc, U.status, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(dc, old);
     }
@@ -1055,6 +1060,7 @@ static LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             U.as_table = SendMessageW(U.table, BM_GETCHECK, 0, 0) == BST_CHECKED;
             U.as_md = SendMessageW(U.mark, BM_GETCHECK, 0, 0) == BST_CHECKED;
             ShowWindow(U.mark, U.as_table ? SW_SHOW : SW_HIDE);
+            panel_layout();
             if (U.as_table && U.as_md)
                 md_build();
             edit_make();
@@ -1161,6 +1167,7 @@ static void panel_place(const Wire *w)
         ShowWindow(U.table, SW_HIDE);
         ShowWindow(U.mark, SW_HIDE);
         ShowWindow(U.translate, SW_HIDE);
+        panel_layout();
         edit_make();
         EnableWindow(U.copy, FALSE);
         panel_status(NULL);
@@ -1200,6 +1207,7 @@ static void panel_fill(Result *r)
     if (!r->good)
         SetWindowTextW(U.edit, r->why); /* the reason, whole: the line at the bottom has no room for it */
     panel_fit_table();
+    panel_layout();
     EnableWindow(U.copy, U.plain.n > 0);
     EnableWindow(U.translate, !U.translate_running && IsWindowVisible(U.translate) && U.plain.n > 0);
     panel_status(!r->good ? T(OCR_FAILED) : U.plain.n ? NULL : T(OCR_NONE));
@@ -1521,6 +1529,7 @@ static void translate_done(TranslateJob *job)
             SetWindowTextW(U.translate, T(OCR_ORIGINAL));
             edit_make();
             panel_fit_table();
+            panel_layout();
             if (job->table) {
                 EnableWindow(U.table, FALSE);
                 EnableWindow(U.mark, FALSE);

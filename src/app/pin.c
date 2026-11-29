@@ -1243,7 +1243,7 @@ static void set_zoom(Pin *p, float z, POINT anchor)
     int nw = MAXI(8, (int)lroundf((float)p->img.w * z)), nh = MAXI(8, (int)lroundf((float)p->img.h * z));
     int nx = anchor.x - (int)lroundf(fx * (float)nw), ny = anchor.y - (int)lroundf(fy * (float)nh);
     p->zoom = z;
-    SetWindowPos(p->hwnd, NULL, nx, ny, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(p->hwnd, NULL, nx, ny, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
     if (nw != wr.right - wr.left || nh != wr.bottom - wr.top) {
         p->rough = nw < p->img.w && SetTimer(p->hwnd, TIMER_REST, 120, NULL);
         InvalidateRect(p->hwnd, NULL, FALSE);
