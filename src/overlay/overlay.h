@@ -30,7 +30,7 @@ void also_save(const uint32_t *px, int w, int h);
 void long_begin(void);
 void long_cancel(void);
 
-#ifdef SNIPLITE_DEMO
+#ifdef SNAPRAIL_DEMO
 /* README image generator only (tools/mkdemo.c). Tool ids follow the toolbar:
  * 1 rect, 2 ellipse, 3 line, 4 arrow, 5 pen, 6 marker, 7 mosaic, 8 text, 9 number. */
 typedef struct {

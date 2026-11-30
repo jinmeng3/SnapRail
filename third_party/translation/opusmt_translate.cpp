@@ -1,4 +1,4 @@
-// OPUS-MT Marian inference for SnipLite.
+// OPUS-MT Marian inference for SnapRail.
 // Architecture and GGUF naming follow CrispASR's m2m100.cpp and
 // convert-marian-to-gguf.py (MIT). Marian tokenizer behavior follows
 // CrispASR's core/marian_tokenizer.h (MIT); this implementation is kept
@@ -329,7 +329,7 @@ static bool decode_logits(Context& c, const std::vector<int>& ids, const std::ve
 }
 struct Beam { std::vector<int> ids; double score = 0; bool done = false; };
 struct BeamCandidate { size_t parent; int token; double score; double rank; };
-#ifdef SNIPLITE_TRANSLATION_VULKAN
+#ifdef SNAPRAIL_TRANSLATION_VULKAN
 static ggml_backend_t init_vulkan_backend(const char *runtime_path) {
     bool registered = false;
     for (size_t i = 0; i < ggml_backend_reg_count(); ++i) {
@@ -356,7 +356,7 @@ static bool initialize(Context&c,const char*path,const char*runtime_path){
     int z=0;ok=ok&&req(g,"marian.normalize_before",z);c.pre_norm=z!=0;ok=ok&&req(g,"marian.scale_embedding",z);c.scale=z!=0;c.src=str(g,"marian.source_lang");c.tgt=str(g,"marian.target_lang");std::string a=str(g,"marian.activation_function");if(a=="swish"||a=="silu")c.activation=1;else if(a=="gelu")c.activation=2;else if(a=="relu")c.activation=0;else ok=false;
     int si=key(g,"marian.suppress_token_ids");if(si>=0){if(gguf_get_kv_type(g,si)!=GGUF_TYPE_ARRAY||gguf_get_arr_type(g,si)!=GGUF_TYPE_INT32)ok=false;else{auto*p=(const int32_t*)gguf_get_arr_data(g,si);for(size_t j=0;j<gguf_get_arr_n(g,si);j++)if(p[j]>=0&&p[j]<c.V)c.suppress.push_back(p[j]);}}c.suppress.push_back(c.pad);
     if(!ok||c.V<=0||c.D<=0||c.he<=0||c.he!=c.hdc||c.D%c.he||c.ne<=0||c.nd<=0||c.maxpos<=1||c.genmax<=1||c.beams<=0||c.beams>16||!load_tok(c,g)){core_gguf::free_metadata(g);return false;}core_gguf::free_metadata(g);
-#ifdef SNIPLITE_TRANSLATION_VULKAN
+#ifdef SNAPRAIL_TRANSLATION_VULKAN
     c.backend=init_vulkan_backend(runtime_path);if(!c.backend)return false;c.cpu_backend=ggml_backend_cpu_init();if(!c.cpu_backend)return false;ggml_backend_cpu_set_n_threads(c.cpu_backend,c.threads);ggml_backend_t backends[]={c.backend,c.cpu_backend};c.sched=ggml_backend_sched_new(backends,nullptr,2,GGML_DEFAULT_GRAPH_SIZE,false,false);
 #else
     c.backend=ggml_backend_cpu_init();if(!c.backend)return false;ggml_backend_cpu_set_n_threads(c.backend,c.threads);ggml_backend_t backends[]={c.backend};c.sched=ggml_backend_sched_new(backends,nullptr,1,GGML_DEFAULT_GRAPH_SIZE,false,false);
@@ -367,7 +367,7 @@ static bool initialize(Context&c,const char*path,const char*runtime_path){
     return (int)c.embed->ne[1]==c.V&&(int)c.embed->ne[0]==c.D&&(int)c.bias->ne[0]==c.V&&(int)c.epos->ne[0]==c.D&&(int)c.dpos->ne[0]==c.D&&(int)c.epos->ne[1]>=c.maxpos&&(int)c.dpos->ne[1]>=c.maxpos;
 }
 }
-extern "C" void * sniplite_opusmt_init(const char*path,const char*runtime_path,int threads){try{if(!path||!*path)return nullptr;auto c=std::unique_ptr<Context>(new Context);c->threads=std::max(1,threads);if(!initialize(*c,path,runtime_path))return nullptr;return c.release();}catch(...){return nullptr;}}
+extern "C" void * SnapRail_opusmt_init(const char*path,const char*runtime_path,int threads){try{if(!path||!*path)return nullptr;auto c=std::unique_ptr<Context>(new Context);c->threads=std::max(1,threads);if(!initialize(*c,path,runtime_path))return nullptr;return c.release();}catch(...){return nullptr;}}
 static constexpr int kMaxInputChunkBytes = 128;
 struct InputChunk { std::string text, separator; };
 static bool input_space(unsigned char ch) { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' || ch == '\v'; }
@@ -498,7 +498,7 @@ static bool translate_one(Context& c, const std::string& input, std::string& res
     result = c.tok.decode(best->ids);
     return true;
 }
-extern "C" int sniplite_opusmt_translate(void*opaque,const char*input,char*out,int cap) {
+extern "C" int SnapRail_opusmt_translate(void*opaque,const char*input,char*out,int cap) {
     if (!opaque || !input || cap < 0) return 0;
     try {
         auto& c = *static_cast<Context*>(opaque);
@@ -526,4 +526,4 @@ extern "C" int sniplite_opusmt_translate(void*opaque,const char*input,char*out,i
         return n;
     } catch (...) { if (out && cap > 0) out[0] = 0; return 0; }
 }
-extern "C" void sniplite_opusmt_free(void*ctx){try{delete static_cast<Context*>(ctx);}catch(...){}}
+extern "C" void SnapRail_opusmt_free(void*ctx){try{delete static_cast<Context*>(ctx);}catch(...){}}

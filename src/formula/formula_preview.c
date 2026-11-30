@@ -6,8 +6,8 @@
 #include "resource.h"
 #include "microtex/microtex.h"
 
-#define PREVIEW_CLASS L"sniplite.formula.preview"
-#define CANVAS_CLASS L"sniplite.formula.canvas"
+#define PREVIEW_CLASS L"SnapRail.formula.preview"
+#define CANVAS_CLASS L"SnapRail.formula.canvas"
 #define PREVIEW_TIMER 1
 #define PREVIEW_COPY 100
 #define PREVIEW_EDIT 101
@@ -112,14 +112,14 @@ static bool preview_load(WCHAR *detail, int cap)
         DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, COUNTOF(dir));
         if (!n || n > MAX_PATH - 120)
             return preview_fail(detail, cap, L"Get LOCALAPPDATA", n ? ERROR_INSUFFICIENT_BUFFER : GetLastError());
-        lstrcatW(dir, L"\\sniplite");
-        if (!preview_directory(dir)) return preview_fail(detail, cap, L"Create sniplite cache", GetLastError());
+        lstrcatW(dir, L"\\SnapRail");
+        if (!preview_directory(dir)) return preview_fail(detail, cap, L"Create SnapRail cache", GetLastError());
         lstrcatW(dir, L"\\MicroTeX");
         if (!preview_directory(dir)) return preview_fail(detail, cap, L"Create MicroTeX cache", GetLastError());
         wsprintfW(path, L"\\%08lx%08lx", (unsigned long)(hash >> 32), (unsigned long)(hash & UINT64_C(0xffffffff)));
         lstrcatW(dir, path);
         if (!preview_directory(dir)) return preview_fail(detail, cap, L"Create versioned MicroTeX cache", GetLastError());
-        wsprintfW(path, L"%s\\sniplite_microtex.dll", dir);
+        wsprintfW(path, L"%s\\SnapRail_microtex.dll", dir);
         wsprintfW(archive, L"%s\\microtex-assets.zip", dir);
         wsprintfW(marker, L"%s\\assets.ready", dir);
         wsprintfW(P.resource_dir, L"%s\\res", dir);
@@ -509,7 +509,7 @@ bool formula_preview_host(HWND owner, const WCHAR *latex, HMONITOR monitor, bool
         return preview_fail(detail, cap, L"Register formula preview", GetLastError());
     WCHAR *source = wcs_dup(latex, -1);
     if (!source) return preview_fail(detail, cap, L"Allocate formula source", ERROR_OUTOFMEMORY);
-    HWND window = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_TOPMOST, PREVIEW_CLASS, L"sniplite · 公式预览",
+    HWND window = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_TOPMOST, PREVIEW_CLASS, L"SnapRail · 公式预览",
                                  WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 800, 640,
                                  owner, NULL, instance, NULL);
     if (!window) {

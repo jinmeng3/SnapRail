@@ -83,7 +83,7 @@ Formula::Formula(const TeXParser& tp, const wstring& latex)
   }
 }
 
-// sniplite: the preview reports invalid input instead of drawing partial formulas.
+// SnapRail: the preview reports invalid input instead of drawing partial formulas.
 Formula::Formula() : _parser(false, L"", this, false) {}
 
 Formula::Formula(const wstring& latex) : _parser(latex, this) {

@@ -102,9 +102,9 @@ static bool qr_open_web_url(HWND owner, const WCHAR *url)
     return opened;
 }
 
-#define PANEL_CLASS L"sniplite.text"
-#define NOTICE_CLASS L"sniplite.notice"
-#define HUB_CLASS L"sniplite.ocr"
+#define PANEL_CLASS L"SnapRail.text"
+#define NOTICE_CLASS L"SnapRail.notice"
+#define HUB_CLASS L"SnapRail.ocr"
 #define HELPER_IDLE_MS 15000 /* how long a helper with nothing to do stays */
 
 enum { OP_PANEL = 1, OP_COPY, OP_HIDE };
@@ -538,7 +538,7 @@ void ocr_then(int mode)
     }
 }
 
-/* The text hotkeys and `sniplite ocr`. While capturing they act on the selection
+/* The text hotkeys and `SnapRail ocr`. While capturing they act on the selection
  * there is; otherwise a capture begins that reads its selection as soon as it is made. */
 void ocr_capture(bool copy)
 {
@@ -749,7 +749,7 @@ static void notice_show(const WCHAR *line, const WCHAR *more, int stay_ms)
         wc.lpszClassName = NOTICE_CLASS;
         RegisterClassW(&wc);
         N.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                                 NOTICE_CLASS, L"sniplite", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
+                                 NOTICE_CLASS, L"SnapRail", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
         if (!N.hwnd)
             return;
         int round = 2; /* DWMWCP_ROUND, Windows 11; ignored before */
@@ -1133,7 +1133,7 @@ static void panel_place(const Wire *w)
         U.font = ui_font(s, 14.f);
         if (!U.white)
             U.white = CreateSolidBrush(RGB(255, 255, 255));
-        U.panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT, PANEL_CLASS, L"sniplite",
+        U.panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT, PANEL_CLASS, L"SnapRail",
                                   WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, owner, NULL, wc.hInstance, NULL);
         if (!U.panel)
             return;
@@ -1405,6 +1405,7 @@ failed:
     str_free(translated);
     return false;
 }
+
 
 
 static void panel_translate(void)

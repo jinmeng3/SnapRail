@@ -1,6 +1,6 @@
 /* `SnapRail.exe --uninstall [/S]`: removes exactly what the installer and the app
  * created, by name: the Start menu folder, the Startup shortcut, the program files
- * and sniplite.ini next to this exe. Never deletes anything recursively; the folder
+ * and SnapRail.ini next to this exe. Never deletes anything recursively; the folder
  * itself is only removed when it is empty. A hidden instance deletes the running exe
  * after this process exits. */
 #include "ocr.h"
@@ -90,7 +90,7 @@ static void delete_installer_file(const WCHAR *dir, const WCHAR *relative)
 }
 
 
-/* Close a sniplite window (and with it its process) and wait for the process to end,
+/* Close a SnapRail window (and with it its process) and wait for the process to end,
  * so its exe is no longer in use. */
 static void close_wait(HWND w)
 {
@@ -182,16 +182,12 @@ int uninstall_main(bool silent)
         Sleep(100);
     static const WCHAR *installed_files[] = {
         L"SnapRail.exe", L"SnapRail.com", L"SnapRail_qr.exe", L"LICENSE-ZXing.txt", L"LICENSE-MicroTeX.txt",
-        L"LICENSE-TinyXML2.txt", L"translation\\sniplite_translate.dll", L"translation\\cpu-avx2\\sniplite_translate.dll",
-        L"translation\\vulkan\\sniplite_translate.dll", L"translation\\LICENSE-Translation.txt",
+        L"LICENSE-TinyXML2.txt", L"translation\\SnapRail_translate.dll", L"translation\\cpu-avx2\\SnapRail_translate.dll",
+        L"translation\\vulkan\\SnapRail_translate.dll", L"translation\\LICENSE-Translation.txt",
         L"translation\\opus-mt-en-zh-q8_0.gguf"};
-    static const WCHAR *legacy_files[] = {
-        L"sniplite.exe", L"sniplite.com", L"sniplite-cli.com", L"sniplite_qr.exe", L"SnapRail-cli.com"};
     for (int i = 0; i < COUNTOF(installed_files); i++)
         delete_installer_file(dir, installed_files[i]);
-    for (int i = 0; i < COUNTOF(legacy_files); i++)
-        delete_installer_file(dir, legacy_files[i]);
-    delete_file(dir, L"sniplite.ini");
+    delete_file(dir, L"SnapRail.ini");
     if (join(p, dir, L"translation\\cpu-avx2")) RemoveDirectoryW(p);
     if (join(p, dir, L"translation\\vulkan")) RemoveDirectoryW(p);
     if (join(p, dir, L"translation")) RemoveDirectoryW(p);

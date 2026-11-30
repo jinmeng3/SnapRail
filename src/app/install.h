@@ -4,10 +4,10 @@
 #pragma once
 #include "lang.h"
 
-#define INSTALL_DIR L"%LOCALAPPDATA%\\Programs\\sniplite" /* unless another folder is chosen */
-#define MENU_FOLDER L"sniplite"                  /* under the user's Start menu Programs */
-#define MENU_APP_LNK L"sniplite.lnk"
-#define STARTUP_LNK L"sniplite.lnk"              /* under the user's Startup folder (same as the preferences) */
+#define INSTALL_DIR L"%LOCALAPPDATA%\\Programs\\SnapRail" /* unless another folder is chosen */
+#define MENU_FOLDER L"SnapRail"                  /* under the user's Start menu Programs */
+#define MENU_APP_LNK L"SnapRail.lnk"
+#define STARTUP_LNK L"SnapRail.lnk"              /* under the user's Startup folder (same as the preferences) */
 
 /* The uninstaller's shortcut in MENU_FOLDER is named in the installer's language
  * ("Uninstall SnapRail.lnk", "卸载 SnapRail.lnk"). The installer writes the one of its

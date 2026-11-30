@@ -11,7 +11,7 @@ PP-OCRv6_tiny_det-f16.gguf and PP-OCRv6_tiny_rec-f16.gguf
     Detection SHA-256: 3b165a16a33b05521a6b374837dad9beff5e8e89164e700b9abe187f9923de50
     Recognition SHA-256: 5520122d9ba917a22895c48a2beeec96ff4f7b7ccb61a40ad4c711be018beb59
 
-sniplite_ocr.dll
+SnapRail_ocr.dll
     Built from src/ocr_engine.cpp and CrispEmbed PP-OCRv6 detector, recognizer,
     detection and crop sources vendored in third_party/ppocrv6, using the shared
     GGUF/GGML helpers from third_party/formulanet. The vendored CrispEmbed sources
@@ -24,7 +24,7 @@ sniplite_ocr.dll
     prefer Vulkan for both models and retry each on CPU when the device, model
     initialization, or inference fails. Vulkan graph optimization is enabled; each
     graph shape keeps its allocation across repeated computations. The unflavored
-    development build honors SNIPLITE_OCR_BACKEND=cpu.
+    development build honors SNAPRAIL_OCR_BACKEND=cpu.
 
 crispembed.dll and ggml*.dll
     CrispEmbed and GGML runtime components. Copyright notices and license terms are
@@ -37,4 +37,4 @@ msvcp140.dll, msvcp140_1.dll, vcruntime140.dll, vcruntime140_1.dll
     https://visualstudio.microsoft.com/license-terms/
 
 SnapRail itself is under the GNU Affero General Public License v3.0:
-https://github.com/MrTangLuyao/sniplite
+https://github.com/jinmeng3/SnapRail

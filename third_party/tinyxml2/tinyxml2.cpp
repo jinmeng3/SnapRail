@@ -24,7 +24,7 @@ distribution.
 #include "tinyxml2.h"
 
 #include <new>		// yes, this one new style header, is in the Android SDK.
-// sniplite: XML resources use the same UTF-8 paths as MicroTeX's fonts.
+// SnapRail: XML resources use the same UTF-8 paths as MicroTeX's fonts.
 #if defined(_WIN32)
 #include <windows.h>
 #include <string>

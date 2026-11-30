@@ -1131,7 +1131,7 @@ static bool rack_show(HWND pin)
     if (!P.rack) {
         P.rack_hover = P.rack_pressed = P.rack_selected = -1;
         P.rack = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-                                L"sniplite.rack", T(RACK_TITLE), WS_POPUP,
+                                L"SnapRail.rack", T(RACK_TITLE), WS_POPUP,
                                 P.rack_open_x, P.rack_hidden_y, P.rack_width, P.rack_height,
                                 P.daemon, NULL, P.inst, NULL);
         if (!P.rack)
@@ -1625,13 +1625,13 @@ bool pin_init(HINSTANCE inst, HWND daemon)
     wc.lpfnWndProc = pin_proc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(NULL, IDC_SIZEALL);
-    wc.lpszClassName = L"sniplite.pin";
+    wc.lpszClassName = L"SnapRail.pin";
     if (!RegisterClassW(&wc))
         return false;
     wc.style = 0;
     wc.lpfnWndProc = rack_proc;
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
-    wc.lpszClassName = L"sniplite.rack";
+    wc.lpszClassName = L"SnapRail.rack";
     return RegisterClassW(&wc) != 0;
 }
 
@@ -1663,7 +1663,7 @@ bool pin_add(Img *img, int x, int y, bool at_cursor)
         y = CLAMPI((int)c.y - h / 2, (int)wa.top, (int)wa.bottom - h);
     }
     /* WS_CAPTION (non-client area removed in WM_NCCALCSIZE) gives the native DWM shadow. */
-    HWND hw = CreateWindowExW((P.top_all ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW, L"sniplite.pin", L"SnapRail", WS_POPUP | WS_CAPTION, x, y, w,
+    HWND hw = CreateWindowExW((P.top_all ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW, L"SnapRail.pin", L"SnapRail", WS_POPUP | WS_CAPTION, x, y, w,
                               h, NULL, NULL, P.inst, p);
     if (!hw) {
         pin_free(p);

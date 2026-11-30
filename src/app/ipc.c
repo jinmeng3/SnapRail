@@ -55,7 +55,7 @@ int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply)
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = reply_proc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"sniplite.reply";
+    wc.lpszClassName = L"SnapRail.reply";
     RegisterClassW(&wc); /* fails harmlessly when already registered */
     HWND rw = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
     /* Keep UIPI enabled; clients are expected to run at the daemon's integrity level. */

@@ -1,5 +1,5 @@
-LIBRARY sniplite_translate
+LIBRARY SnapRail_translate
 EXPORTS
-    sniplite_opusmt_init
-    sniplite_opusmt_translate
-    sniplite_opusmt_free
+    SnapRail_opusmt_init
+    SnapRail_opusmt_translate
+    SnapRail_opusmt_free

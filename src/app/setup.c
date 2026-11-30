@@ -1,14 +1,14 @@
 /* SnapRail_setup_amd64.exe: the installer.
  *
  * Per-user (no admin, no UAC), no registry. Copies the two program files that are
- * embedded as resources into the install folder, adds a Start menu folder (sniplite and
- * its uninstaller), optionally the Startup shortcut, then starts sniplite. The new files
- * are written first (*.new); only then is a running sniplite closed and both files
+ * embedded as resources into the install folder, adds a Start menu folder (SnapRail and
+ * its uninstaller), optionally the Startup shortcut, then starts SnapRail. The new files
+ * are written first (*.new); only then is a running SnapRail closed and both files
  * swapped in, or neither. Replaced files are moved aside as *.old (allowed even while
- * they run); sniplite deletes them on its next start.
+ * they run); SnapRail deletes them on its next start.
  *
- * The install folder: the one given with /D=, else where sniplite is installed already
- * (the folder its Start menu shortcut points into), else %LOCALAPPDATA%\Programs\sniplite.
+ * The install folder: the one given with /D=, else where SnapRail is installed already
+ * (the folder its Start menu shortcut points into), else %LOCALAPPDATA%\Programs\SnapRail.
  * A first install may choose another folder in the window; an installation is replaced
  * where it is (to move it, uninstall it first).
  *
@@ -18,10 +18,10 @@
  *   SnapRail_setup_amd64.exe /S         silent; a fresh install turns start with Windows on
  *   SnapRail_setup_amd64.exe /update    silent, keeps the current choice
  *   SnapRail_setup_amd64.exe /portable-update silent, replaces existing files in place
- *   ... "/D=C:\some folder\sniplite"        into that folder (a whole path, not a drive alone)
+ *   ... "/D=C:\some folder\SnapRail"        into that folder (a whole path, not a drive alone)
  * Exit code 0 = installed, 1 = failed or cancelled.
  *
- * The window speaks the language sniplite is set to (an installed sniplite.ini),
+ * The window speaks the language SnapRail is set to (an installed SnapRail.ini),
  * else the language of Windows. */
 #include "common.h"
 #include "install.h"
@@ -97,15 +97,14 @@ static bool set_dir(const WCHAR *dir)
     return true;
 }
 
-/* Where the app is installed: the folder its Start menu shortcut points into, if the
- * program is still there. Accept the legacy executable once for in-place upgrades. */
+/* Find the current SnapRail installation from its Start menu shortcut. */
 static bool installed_dir(WCHAR *dir)
 {
     WCHAR menu[MAX_PATH], lnk[MAX_PATH], exe[MAX_PATH] = L"";
-    IShellLinkW *sl = NULL;
-    IPersistFile *pf = NULL;
     if (!special(CSIDL_PROGRAMS, MENU_FOLDER, menu) || !join(lnk, menu, MENU_APP_LNK) || !exists(lnk))
         return false;
+    IShellLinkW *sl = NULL;
+    IPersistFile *pf = NULL;
     if (SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) {
         if (SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
             if (FAILED(IPersistFile_Load(pf, lnk, STGM_READ)) || IShellLinkW_GetPath(sl, exe, MAX_PATH, NULL, SLGP_RAWPATH) != S_OK)
@@ -115,7 +114,7 @@ static bool installed_dir(WCHAR *dir)
         IShellLinkW_Release(sl);
     }
     WCHAR *name = wcsrchr(exe, L'\\');
-    if (!name || (lstrcmpiW(name + 1, L"SnapRail.exe") && lstrcmpiW(name + 1, L"sniplite.exe")) || !exists(exe))
+    if (!name || lstrcmpiW(name + 1, L"SnapRail.exe") || !exists(exe))
         return false;
     *name = 0;
     lstrcpyW(dir, exe);
@@ -123,7 +122,7 @@ static bool installed_dir(WCHAR *dir)
 }
 
 /* The folder picker of Windows. The program gets a folder of its own in what was picked,
- * unless a folder named sniplite was picked. */
+ * unless a folder named SnapRail was picked. */
 static bool browse(HWND owner)
 {
     IFileOpenDialog *d = NULL;
@@ -144,8 +143,8 @@ static bool browse(HWND owner)
                 while (n > 0 && dir[n - 1] == L'\\')
                     dir[--n] = 0;
                 const WCHAR *last = wcsrchr(dir, L'\\');
-                if (lstrcmpiW(last ? last + 1 : dir, L"sniplite"))
-                    lstrcatW(dir, L"\\sniplite");
+                if (lstrcmpiW(last ? last + 1 : dir, L"SnapRail"))
+                    lstrcatW(dir, L"\\SnapRail");
                 ok = set_dir(dir);
             }
             CoTaskMemFree(path);
@@ -172,7 +171,7 @@ static void stop_running(void)
     DWORD n = COUNTOF(exe);
     bool found = QueryFullProcessImageNameW(p, 0, exe, &n);
     bool same = found && CompareStringOrdinal(exe, -1, I.exe, -1, TRUE) == CSTR_EQUAL;
-    if (found && !same && join(old_exe, I.dir, L"sniplite.exe"))
+    if (found && !same && join(old_exe, I.dir, L"SnapRail.exe"))
         same = CompareStringOrdinal(exe, -1, old_exe, -1, TRUE) == CSTR_EQUAL;
     if (!same) {
         CloseHandle(p);
@@ -190,9 +189,9 @@ static const struct {
 } kFiles[] = {{IDR_APP_EXE, L"SnapRail.exe"}, {IDR_APP_COM, L"SnapRail.com"},
               {IDR_APP_QR, L"SnapRail_qr.exe"}, {IDR_QR_LICENSE, L"LICENSE-ZXing.txt"},
               {IDR_MICROTEX_LICENSE, L"LICENSE-MicroTeX.txt"}, {IDR_TINYXML2_LICENSE, L"LICENSE-TinyXML2.txt"},
-              {IDR_TRANSLATE_ENGINE, L"translation\\sniplite_translate.dll"},
-              {IDR_TRANSLATE_AVX2_ENGINE, L"translation\\cpu-avx2\\sniplite_translate.dll"},
-              {IDR_TRANSLATE_VULKAN_ENGINE, L"translation\\vulkan\\sniplite_translate.dll"},
+              {IDR_TRANSLATE_ENGINE, L"translation\\SnapRail_translate.dll"},
+              {IDR_TRANSLATE_AVX2_ENGINE, L"translation\\cpu-avx2\\SnapRail_translate.dll"},
+              {IDR_TRANSLATE_VULKAN_ENGINE, L"translation\\vulkan\\SnapRail_translate.dll"},
               {IDR_TRANSLATE_LICENSE, L"translation\\LICENSE-Translation.txt"},
               {IDR_TRANSLATE_MODEL, L"translation\\opus-mt-en-zh-q8_0.gguf"}};
 static bool g_had[COUNTOF(kFiles)]; /* the file existed and was moved to *.old by swap() */
@@ -200,10 +199,8 @@ static bool g_had[COUNTOF(kFiles)]; /* the file existed and was moved to *.old b
 static bool paths(int i, WCHAR *path, WCHAR *tmp, WCHAR *old)
 {
     if (I.portable_update && i == 1) {
-        WCHAR cli[MAX_PATH], legacy[MAX_PATH];
-        bool have_new = join(cli, I.dir, L"SnapRail-cli.com") && exists(cli);
-        bool have_legacy = join(legacy, I.dir, L"sniplite-cli.com") && exists(legacy);
-        if (have_new || have_legacy) {
+        WCHAR cli[MAX_PATH];
+        if (join(cli, I.dir, L"SnapRail-cli.com") && exists(cli)) {
             if (!join(path, I.dir, L"SnapRail-cli.com") || !join(tmp, I.dir, L"SnapRail-cli.com.new") ||
                 !join(old, I.dir, L"SnapRail-cli.com.old"))
                 return false;
@@ -260,7 +257,7 @@ static bool swap(int i)
     if (!paths(i, path, tmp, old))
         return false;
     /* an .old from the last update may still run (a window left open): move it to a
-     * unique name; sniplite deletes every sniplite.*.old on its next start */
+     * unique name; SnapRail deletes every SnapRail.*.old on its next start */
     if (!DeleteFileW(old) && exists(old) && lstrlenW(path) + 16 < MAX_PATH) {
         WCHAR aside[MAX_PATH];
         wsprintfW(aside, L"%s.%lu.old", path, GetTickCount());
@@ -297,28 +294,6 @@ static void delete_new(void)
             DeleteFileW(tmp);
 }
 
-static void retire_legacy_file(const WCHAR *name)
-{
-    WCHAR path[MAX_PATH], old[MAX_PATH + 8];
-    if (!join(path, I.dir, name) || !exists(path))
-        return;
-    wsprintfW(old, L"%s.old", path);
-    if (!MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING))
-        MoveFileExW(path, NULL, MOVEFILE_DELAY_UNTIL_REBOOT);
-}
-
-static void remove_legacy_files(void)
-{
-    static const WCHAR *legacy[] = {L"sniplite.exe", L"sniplite.com", L"sniplite-cli.com", L"sniplite_qr.exe"};
-    static const WCHAR *temporary[] = {L"sniplite.exe.new", L"sniplite.com.new", L"sniplite-cli.com.new",
-                                       L"sniplite_qr.exe.new", L"sniplite_qr.exe.part"};
-    WCHAR path[MAX_PATH];
-    for (int i = 0; i < COUNTOF(legacy); i++)
-        retire_legacy_file(legacy[i]);
-    for (int i = 0; i < COUNTOF(temporary); i++)
-        if (join(path, I.dir, temporary[i]))
-            DeleteFileW(path);
-}
 
 
 /* autostart: 1 on, 0 off, -1 leave as it is. ocr: start the OCR download after install.
@@ -349,11 +324,6 @@ static bool install(int autostart, bool ocr, bool portable_update)
                 return false;
             }
             update_file[i] = exists(path);
-            if ((i == 1 || i == 2) && !update_file[i]) {
-                WCHAR legacy_file[MAX_PATH];
-                const WCHAR *legacy_name = i == 1 ? L"sniplite-cli.com" : L"sniplite_qr.exe";
-                update_file[i] = join(legacy_file, I.dir, legacy_name) && exists(legacy_file);
-            }
         }
         if (update_file[i] && !write_new(i)) {
             delete_new();
@@ -376,8 +346,6 @@ static bool install(int autostart, bool ocr, bool portable_update)
             if (swapped[i])
                 unswap(i);
     delete_new();
-    if (ok)
-        remove_legacy_files();
     if (ok && !portable_update) {
         WCHAR menu[MAX_PATH], lnk[MAX_PATH];
         if (special(CSIDL_PROGRAMS, MENU_FOLDER, menu)) {
@@ -395,15 +363,17 @@ static bool install(int autostart, bool ocr, bool portable_update)
             if (join(lnk, menu, name))
                 make_link(lnk, L"--uninstall");
         }
-        if (autostart >= 0 && special(CSIDL_STARTUP, STARTUP_LNK, lnk)) {
-            if (autostart)
-                make_link(lnk, NULL);
-            else
-                DeleteFileW(lnk);
+        if (autostart >= 0) {
+            if (special(CSIDL_STARTUP, STARTUP_LNK, lnk)) {
+                if (autostart)
+                    make_link(lnk, NULL);
+                else
+                    DeleteFileW(lnk);
+            }
         }
     }
-    /* Start sniplite again: the new version, or the old one if the swap failed.
-     * Break away from a terminal's job (`sniplite update --install`) like the CLI does. */
+    /* Start SnapRail again: the new version, or the old one if the swap failed.
+     * Break away from a terminal's job (`SnapRail update --install`) like the CLI does. */
     if (!exists(I.exe)) { /* last resort: never leave the folder without a working exe */
         WCHAR o[MAX_PATH + 8];
         wsprintfW(o, L"%s.old", I.exe);
@@ -456,7 +426,7 @@ static INT_PTR CALLBACK dlg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         lf.lfHeight = lf.lfHeight * 4 / 3;
         I.title_font = CreateFontIndirectW(&lf);
         SendDlgItemMessageW(h, IDC_S_TITLE, WM_SETFONT, (WPARAM)I.title_font, TRUE);
-        SetDlgItemTextW(h, IDC_S_TITLE, L"sniplite " SNIPLITE_VERSION);
+        SetDlgItemTextW(h, IDC_S_TITLE, L"SnapRail " SNAPRAIL_VERSION);
         SetWindowTextW(h, T(S_CAPTION));
         SetDlgItemTextW(h, IDC_S_SUB, T(S_SUB));
         SetDlgItemTextW(h, IDC_S_AUTOSTART, T(S_AUTOSTART));
@@ -489,7 +459,7 @@ static INT_PTR CALLBACK dlg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             if (ok) {
                 I.done = true;
                 WCHAR ini[MAX_PATH]; /* own settings may use other keys */
-                bool own = join(ini, I.dir, L"sniplite.ini") && exists(ini);
+                bool own = join(ini, I.dir, L"SnapRail.ini") && exists(ini);
                 SetDlgItemTextW(h, IDC_S_PATH, own ? T(S_DONE_OWN) : T(S_DONE));
                 ShowWindow(GetDlgItem(h, IDC_S_AUTOSTART), SW_HIDE);
                 ShowWindow(GetDlgItem(h, IDC_S_OCR), SW_HIDE);
@@ -552,7 +522,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         if (!ExpandEnvironmentStringsW(INSTALL_DIR, dir, MAX_PATH) || dir[0] == L'%' || !set_dir(dir))
             return 1;
     }
-    lang_init(join(ini, I.dir, L"sniplite.ini") ? ini : L"");
+    lang_init(join(ini, I.dir, L"SnapRail.ini") ? ini : L"");
     if (silent || update || portable_update)
         return install(update || portable_update || exists(I.exe) ? -1 : 1, false, portable_update) ? 0 : 1;
     return (int)lang_dialog_box(inst, IDD_SETUP, NULL, dlg_proc);

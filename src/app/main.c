@@ -331,7 +331,7 @@ static void add_label(Str *out, const WCHAR *label)
 
 static void status_text(Str *out)
 {
-    str_addf(out, T(ST_RUNNING), SNIPLITE_VERSION, GetCurrentProcessId());
+    str_addf(out, T(ST_RUNNING), SNAPRAIL_VERSION, GetCurrentProcessId());
     for (int id = 1; id < HK_COUNT; id++) {
         const Hotkey *k = &D.hk[id];
         add_label(out, g_tr[S_ST_HK_CAPTURE + id - 1]);
@@ -359,7 +359,7 @@ static void status_json(Str *out)
 {
     static const WCHAR *keys[HK_COUNT] = {NULL, L"capture", L"quick", L"pin", L"toggle_pins", L"ocr", L"ocr_copy"};
     str_addf(out, L"{\"running\":true,\"version\":\"%s\",\"pid\":%lu,\"backend\":\"%s\",\"capturing\":%s,\"pins\":%d,",
-             SNIPLITE_VERSION, GetCurrentProcessId(), shot_backend(), ov_active() ? L"true" : L"false", pin_count());
+             SNAPRAIL_VERSION, GetCurrentProcessId(), shot_backend(), ov_active() ? L"true" : L"false", pin_count());
     str_add(out, L"\"hotkeys\":{");
     for (int id = 1; id < HK_COUNT; id++)
         str_addf(out, L"%s\"%s\":{\"key\":\"%s\",\"ok\":%s}", id > 1 ? L"," : L"", keys[id], D.hk[id].text,
@@ -612,7 +612,7 @@ bool settings_open(const WCHAR *page)
     return true;
 }
 
-/* sniplite.ini again: the preferences window saves every change, the language too. */
+/* SnapRail.ini again: the preferences window saves every change, the language too. */
 static void reload(void)
 {
     lang_init(NULL);
@@ -915,7 +915,7 @@ static int cmd_run(int argc, WCHAR **argv, const WCHAR *cwd, Str *out)
         long_cancel();
         return EXIT_OK;
     }
-    /* sniplite was started while it runs (_again), or `settings`; `settings update`, `settings ocr`,
+    /* SnapRail was started while it runs (_again), or `settings`; `settings update`, `settings ocr`,
      * `settings about`: on that tab */
     if (arg_eq(c, L"_again") || arg_eq(c, L"settings")) {
         static const WCHAR *pages[] = {L"update", L"ocr", L"about"};
@@ -930,7 +930,7 @@ static int cmd_run(int argc, WCHAR **argv, const WCHAR *cwd, Str *out)
         return EXIT_OK;
     }
     if (arg_eq(c, L"version") || arg_eq(c, L"--version")) {
-        str_addf(out, L"SnapRail %s\n", SNIPLITE_VERSION);
+        str_addf(out, L"SnapRail %s\n", SNAPRAIL_VERSION);
         return EXIT_OK;
     }
     str_addf(out, T(ERR_UNKNOWN_CMD), c);
@@ -1481,7 +1481,7 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli)
             *sl = 0;
             SetCurrentDirectoryW(exe_dir);
             /* left by an update that had to move running files aside */
-            static const WCHAR *patterns[] = {L"SnapRail.*.old", L"sniplite.*.old"};
+            static const WCHAR *patterns[] = {L"SnapRail.*.old", L"SnapRail.*.old"};
             WIN32_FIND_DATAW fd;
             for (int i = 0; i < COUNTOF(patterns); i++) {
                 HANDLE fh = FindFirstFileW(patterns[i], &fd);
@@ -1513,7 +1513,7 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli)
     if (!ov_init(inst, D.hwnd) || !pin_init(inst, D.hwnd))
         return EXIT_FAIL;
 
-    /* Settings: defaults, then sniplite.ini, then command-line start options
+    /* Settings: defaults, then SnapRail.ini, then command-line start options
      * (lenient here: invalid ones are reported by the CLI's own start call). */
     bool start = argc == 0 || arg_eq(argv[0], L"start") || argv[0][0] == L'-';
     StartOpts so = {0};

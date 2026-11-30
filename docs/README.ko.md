@@ -8,7 +8,7 @@
 
 [![English](https://img.shields.io/badge/English-eaeef2?style=flat-square)](README.en.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-CN.md) [![繁體中文](https://img.shields.io/badge/%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-TW.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-eaeef2?style=flat-square)](README.ja.md) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-1677e5?style=flat-square)](README.ko.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-eaeef2?style=flat-square)](README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-eaeef2?style=flat-square)](README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-eaeef2?style=flat-square)](README.es.md)
 
-[![버전](https://img.shields.io/github/v/tag/MrTangLuyao/sniplite?sort=date&label=%EB%B2%84%EC%A0%84&style=flat-square&color=1677e5)](https://github.com/MrTangLuyao/sniplite/releases) [![시스템](https://img.shields.io/badge/%EC%8B%9C%EC%8A%A4%ED%85%9C-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#다운로드) [![라이선스](https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-MIT-3b82f6?style=flat-square)](../LICENSE)
+[![버전](https://img.shields.io/github/v/tag/jinmeng3/SnapRail?sort=date&label=%EB%B2%84%EC%A0%84&style=flat-square&color=1677e5)](https://github.com/jinmeng3/SnapRail/releases) [![시스템](https://img.shields.io/badge/%EC%8B%9C%EC%8A%A4%ED%85%9C-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#다운로드) [![라이선스](https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-MIT-3b82f6?style=flat-square)](../LICENSE)
 
 [**다운로드**](#다운로드) | [기본 단축키](#기본-단축키) | [자주 묻는 질문](#자주-묻는-질문)
 
@@ -35,9 +35,7 @@
 
 ## 다운로드
 
-[Releases](https://github.com/MrTangLuyao/sniplite/releases/latest)에서 최신 설치 파일을 받으세요.
-
-설치가 필요 없는 포터블 ZIP은 7종입니다. QR 전용 1종, QR+OCR CPU·AVX2·Vulkan 버전 3종, QR+OCR+FormulaNet CPU·AVX2·Vulkan 버전 3종입니다. 파일 이름은 `_portable_QR_OCR_<CPU|AVX2|Vulkan>_x64.zip` 및 `_portable_QR_OCR_FormulaNet_<CPU|AVX2|Vulkan>_x64.zip` 형식을 사용합니다. Vulkan 버전은 Vulkan, AVX2, 일반 CPU 순서로 시도합니다. 모두 MicroTeX 네이티브 수식 미리 보기를 포함합니다.
+[Releases](https://github.com/jinmeng3/SnapRail/releases/latest)에서 최신 파일을 받으세요. Windows 설치 파일, QR 전용 포터블 패키지, OCR·번역·FormulaNet이 포함된 CPU·AVX2·Vulkan 포터블 패키지, 별도 OCR 모듈 ZIP을 제공합니다. 모든 포터블 패키지에는 MicroTeX 네이티브 수식 미리 보기가 포함됩니다.
 
 > [!TIP]
 > 아이콘은 작업 표시줄 오른쪽 끝에 있습니다. 보이지 않으면 그곳의 작은 화살표를 누르세요. 항상 보이게 하려면 Windows 설정에서 "기타 시스템 트레이 아이콘"을 검색해 SnapRail을 켜세요.
@@ -117,15 +115,15 @@ Ctrl+S로 여는 저장 대화 상자는 마지막으로 저장한 폴더에서 
 
 **업데이트는 어떻게 하나요?**
 
-하루에 한 번 GitHub에 새 버전이 있는지 확인합니다. 있으면 화면 오른쪽 아래에 알림이 뜨고, 한 번 클릭하면 업데이트됩니다. 버전 번호만 확인하며 데이터는 보내지 않습니다. 설정에서 끌 수 있습니다. 포터블 버전은 업데이트를 확인하지 않으니 새 버전은 [Releases](https://github.com/MrTangLuyao/sniplite/releases/latest)에서 받으세요.
+하루에 한 번 GitHub에 새 버전이 있는지 확인합니다. 있으면 화면 오른쪽 아래에 알림이 뜨고, 한 번 클릭하면 업데이트됩니다. 버전 번호만 확인하며 데이터는 보내지 않습니다. 설정에서 끌 수 있습니다. 포터블 버전은 업데이트를 확인하지 않으니 새 버전은 [Releases](https://github.com/jinmeng3/SnapRail/releases/latest)에서 받으세요.
 
 **제거는 어떻게 하나요?**
 
-시작 메뉴의 sniplite 폴더에서 "sniplite 제거"를 누르세요. 프로그램, 설정, 바로 가기가 모두 삭제됩니다.
+시작 메뉴의 SnapRail 폴더에서 "SnapRail 제거"를 누르세요. 프로그램, 설정, 바로 가기가 모두 삭제됩니다.
 
 **명령줄에서 쓸 수 있나요?**
 
-네. `sniplite help`를 실행하면 사용법이 나옵니다.
+네. `SnapRail help`를 실행하면 사용법이 나옵니다.
 
 ## 설정 화면
 
@@ -141,7 +139,7 @@ Ctrl+S로 여는 저장 대화 상자는 마지막으로 저장한 폴더에서 
 
 ## 서드파티 오픈 소스
 
-SnapRail 자체는 Windows에 기본으로 들어 있는 시스템 라이브러리만 씁니다. 선택 사항인 텍스트 인식 모듈은 다른 분들의 작업물이며, 수정 없이 라이선스와 함께 제공합니다(라이선스 또는 그 링크는 모듈의 `ocr` 폴더와 [모듈 릴리스 페이지](https://github.com/MrTangLuyao/sniplite/releases/tag/ocr-4)에 있습니다).
+SnapRail 자체는 Windows에 기본으로 들어 있는 시스템 라이브러리만 씁니다. 선택 사항인 텍스트 인식 모듈은 다른 분들의 작업물이며, 수정 없이 라이선스와 함께 제공합니다(라이선스 또는 그 링크는 모듈의 `ocr` 폴더와 [릴리스 페이지](https://github.com/jinmeng3/SnapRail/releases/latest)에 있습니다).
 
 - [CrispEmbed](https://github.com/CrispStrobe/CrispEmbed) 런타임(MIT 라이선스). CrispEmbed, GGML 및 구성 요소의 저작권 표시는 OCR 모듈에 포함되어 있습니다
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)의 PP-OCRv6 모델, Copyright (c) PaddlePaddle Authors, Apache License 2.0. GGUF 버전은 CrispEmbed가 제공합니다

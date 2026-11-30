@@ -4,7 +4,7 @@
 #include "common.h"
 
 #ifndef UPDATE_REPO /* a test build may point elsewhere */
-#define UPDATE_REPO L"/jinmeng3/sniplite"
+#define UPDATE_REPO L"/jinmeng3/SnapRail"
 #endif
 #define UPDATE_HOST L"github.com"
 /* The installer filename embedded in releases. */

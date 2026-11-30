@@ -5,8 +5,8 @@ cd /d "%~dp0"
 if not exist build\SnapRail.exe (echo build\SnapRail.exe is missing: run build.bat first & exit /b 1)
 if not exist build\SnapRail_qr.exe (echo build\SnapRail_qr.exe is missing: run build.bat first & exit /b 1)
 if not exist build\SnapRail.com (echo build\SnapRail.com is missing: run build.bat first & exit /b 1)
-if not exist build\sniplite_ocr.dll (echo build\sniplite_ocr.dll is missing: run build.bat first & exit /b 1)
-if not exist build\sniplite_translate.dll (echo Translation engine is missing: run build.bat first ^& exit /b 1)
+if not exist build\SnapRail_ocr.dll (echo build\SnapRail_ocr.dll is missing: run build.bat first & exit /b 1)
+if not exist build\SnapRail_translate.dll (echo Translation engine is missing: run build.bat first ^& exit /b 1)
 if not exist build\LICENSE-Translation.txt (echo Translation license is missing: run build.bat first ^& exit /b 1)
 if not exist build\stage\translation\opus-mt-en-zh-q8_0.gguf (echo Translation model is missing: create build\stage\translation\opus-mt-en-zh-q8_0.gguf & exit /b 1)
 if not exist third_party\translation\NOTICE-OpusMT.txt (echo Translation model notice is missing & exit /b 1)
@@ -15,13 +15,13 @@ for %%f in (PP-OCRv6_tiny_det-f16.gguf PP-OCRv6_tiny_rec-f16.gguf NOTICE.txt) do
   echo build\stage\ocr\%%f is missing: run package-all.bat to prepare the GGUF OCR module
   exit /b 1
 )
-for %%f in (sniplite_ocr.dll) do if not exist build\stage\ocr\%%f (echo build\stage\ocr\%%f is missing: run package-all.bat first ^& exit /b 1)
+for %%f in (SnapRail_ocr.dll) do if not exist build\stage\ocr\%%f (echo build\stage\ocr\%%f is missing: run package-all.bat first ^& exit /b 1)
 for %%f in (crispembed.dll ggml.dll ggml-base.dll ggml-cpu.dll vcruntime140.dll vcruntime140_1.dll msvcp140_1.dll msvcp140.dll Apache-2.0.txt LICENSE NOTICE.marker NOTICE.sheenbidi NOTICE.teleocr) do if not exist build\stage\ocr\shared-runtime\cpu-generic\%%f (
   echo build\stage\ocr\shared-runtime\cpu-generic\%%f is missing: run package-all.bat first
   exit /b 1
 )
 if not exist build\stage\ocr\LICENSE-OCREngine.txt (echo OCR engine license is missing: run package-all.bat first ^& exit /b 1)
-for /f "tokens=3" %%v in ('findstr /C:"#define SNIPLITE_VERSION" src\common.h') do set V=%%v
+for /f "tokens=3" %%v in ('findstr /C:"#define SNAPRAIL_VERSION" src\common.h') do set V=%%v
 set V=%V:L"=%
 set V=%V:"=%
 set D=build\dist\SnapRail_%V%_portable_QR_OCR_CPU_x64
@@ -40,13 +40,13 @@ copy /y build\SnapRail_qr.exe "%STAGE%\SnapRail_qr.exe" >nul || exit /b 1
 copy /y third_party\zxing-cpp\LICENSE "%STAGE%\LICENSE-ZXing.txt" >nul || exit /b 1
 copy /y third_party\microtex\LICENSE "%STAGE%\LICENSE-MicroTeX.txt" >nul || exit /b 1
 copy /y third_party\tinyxml2\LICENSE.txt "%STAGE%\LICENSE-TinyXML2.txt" >nul || exit /b 1
-copy /y build\sniplite_translate.dll "%STAGE%\translation\sniplite_translate.dll" >nul || exit /b 1
+copy /y build\SnapRail_translate.dll "%STAGE%\translation\SnapRail_translate.dll" >nul || exit /b 1
 copy /y build\LICENSE-Translation.txt "%STAGE%\translation\LICENSE-Translation.txt" >nul || exit /b 1
 copy /y build\stage\translation\opus-mt-en-zh-q8_0.gguf "%STAGE%\translation\opus-mt-en-zh-q8_0.gguf" >nul || exit /b 1
 copy /y build\stage\ocr\shared-runtime\cpu-generic\Apache-2.0.txt "%STAGE%\translation\LICENSE-OpusMT.txt" >nul || exit /b 1
 copy /y third_party\translation\NOTICE-OpusMT.txt "%STAGE%\translation\NOTICE-OpusMT.txt" >nul || exit /b 1
 for %%f in (PP-OCRv6_tiny_det-f16.gguf PP-OCRv6_tiny_rec-f16.gguf NOTICE.txt) do copy /y build\stage\ocr\%%f "%STAGE%\ocr\" >nul || exit /b 1
-copy /y build\stage\ocr\sniplite_ocr.dll "%STAGE%\ocr\sniplite_ocr.dll" >nul || exit /b 1
+copy /y build\stage\ocr\SnapRail_ocr.dll "%STAGE%\ocr\SnapRail_ocr.dll" >nul || exit /b 1
 copy /y build\stage\ocr\LICENSE-OCREngine.txt "%STAGE%\ocr\LICENSE-OCREngine.txt" >nul || exit /b 1
 for %%f in (crispembed.dll ggml.dll ggml-base.dll ggml-cpu.dll vcruntime140.dll vcruntime140_1.dll msvcp140_1.dll msvcp140.dll Apache-2.0.txt LICENSE NOTICE.marker NOTICE.sheenbidi NOTICE.teleocr) do copy /y build\stage\ocr\shared-runtime\cpu-generic\%%f "%STAGE%\shared-runtime\cpu-generic\%%f" >nul || exit /b 1
 if exist "%ZIP_TMP%" del /q "%ZIP_TMP%"

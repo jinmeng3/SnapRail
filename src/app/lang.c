@@ -140,7 +140,7 @@ void ini_path(WCHAR *out, int cap)
     DWORD n = GetModuleFileNameW(NULL, out, (DWORD)cap);
     WCHAR *sl = n && n < (DWORD)cap ? wcsrchr(out, L'\\') : NULL;
     if (sl && (sl - out) + 13 < cap)
-        lstrcpyW(sl + 1, L"sniplite.ini");
+        lstrcpyW(sl + 1, L"SnapRail.ini");
     else
         out[0] = 0;
 }
@@ -153,7 +153,7 @@ void lang_init(const WCHAR *ini)
         ini = own;
     }
     int lang = LG_AUTO; /* also for a code this version does not know */
-    if (ini[0] && GetPrivateProfileStringW(L"sniplite", L"lang", L"", v, COUNTOF(v), ini))
+    if (ini[0] && GetPrivateProfileStringW(L"SnapRail", L"lang", L"", v, COUNTOF(v), ini))
         for (int i = 0; i < LG_COUNT; i++)
             if (arg_eq(v, kLang[i].code))
                 lang = i;

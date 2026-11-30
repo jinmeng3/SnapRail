@@ -53,7 +53,7 @@
         ret
 .endm
 
-FUNC sniplite_fp16_to_fp32_f16c
+FUNC SnapRail_fp16_to_fp32_f16c
         ENDPROLOG
         test r8, r8
         jz .Lhalf_empty

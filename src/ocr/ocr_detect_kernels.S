@@ -2,7 +2,7 @@
 #include "asm.inc"
 
 /* rcx=prob, rdx=binary, r8=count, xmm3=threshold. */
-FUNC sniplite_detect_threshold_sse2
+FUNC SnapRail_detect_threshold_sse2
         ENDPROLOG
         shufps xmm3, xmm3, 0
         pcmpeqd xmm4, xmm4
@@ -41,7 +41,7 @@ ENDF
  * Edge rows alias the center row: duplicated OR operands equal zero padding
  * because the center row is always included. No address leaves its source row.
  */
-FUNC sniplite_detect_dilate3x3_sse2
+FUNC SnapRail_detect_dilate3x3_sse2
         PUSHREG rbx
         PUSHREG rsi
         PUSHREG rdi

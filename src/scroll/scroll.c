@@ -39,7 +39,7 @@
 #include <dwmapi.h>
 #include <math.h>
 
-#define LONG_CLASS L"sniplite.long"
+#define LONG_CLASS L"SnapRail.long"
 #define STRIPS 8
 #define TICK_MS 30
 
@@ -521,7 +521,7 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 
 static HWND make(DWORD ex, int x, int y, int w, int h)
 {
-    HWND wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | ex, LONG_CLASS, L"sniplite", WS_POPUP, x, y, w, h, NULL,
+    HWND wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | ex, LONG_CLASS, L"SnapRail", WS_POPUP, x, y, w, h, NULL,
                                NULL, GetModuleHandleW(NULL), NULL);
     if (wnd) {
         SetWindowDisplayAffinity(wnd, 0x11); /* WDA_EXCLUDEFROMCAPTURE: never part of what is read from the screen */
@@ -566,7 +566,7 @@ static void long_end(void)
 }
 static void long_memory_fail(void)
 {
-    MessageBoxW(L.bar, T(NO_MEMORY), L"sniplite", MB_OK | MB_ICONWARNING);
+    MessageBoxW(L.bar, T(NO_MEMORY), L"SnapRail", MB_OK | MB_ICONWARNING);
     long_end();
 }
 
@@ -656,7 +656,7 @@ static void long_done(int button)
         if (!L.on || mine != begun)
             return; /* ended while the dialog was open, maybe by a capture that began another */
         if (done && !image_save(path, L.canvas, L.w, L.w, L.rows)) {
-            MessageBoxW(NULL, T(OV_SAVE_FAILED), L"sniplite", MB_OK | MB_ICONWARNING);
+            MessageBoxW(NULL, T(OV_SAVE_FAILED), L"SnapRail", MB_OK | MB_ICONWARNING);
             if (mine != begun)
                 return;
         }

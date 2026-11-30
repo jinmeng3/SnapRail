@@ -90,8 +90,8 @@ FUNC \name
 ENDF
 .endm
 
-CONV_MK sniplite_conv2d_mk_block8, 0
-CONV_MK sniplite_conv2d_mk_block8_pair, 1
+CONV_MK SnapRail_conv2d_mk_block8, 0
+CONV_MK SnapRail_conv2d_mk_block8_pair, 1
 
 /* Each function writes one output plane. Stride 2 and a 2x2 kernel mean
  * the blocks from adjacent input pixels never overlap. Keep both output
@@ -226,5 +226,5 @@ FUNC \name
 ENDF
 .endm
 
-DECONV2 sniplite_deconv2_sse2, 0, 2
-DECONV2 sniplite_deconv2_fma, 1, 4
+DECONV2 SnapRail_deconv2_sse2, 0, 2
+DECONV2 SnapRail_deconv2_fma, 1, 4

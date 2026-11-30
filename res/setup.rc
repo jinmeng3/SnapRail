@@ -2,7 +2,7 @@
 #include <windows.h>
 #include "resource.h"
 
-1 RT_MANIFEST "sniplite.manifest"
+1 RT_MANIFEST "SnapRail.manifest"
 IDI_APP ICON "snaprail.ico"
 
 /* the program itself, built first by build.bat */
@@ -13,10 +13,10 @@ IDR_QR_LICENSE RCDATA "third_party/zxing-cpp/LICENSE"
 IDR_MICROTEX_LICENSE RCDATA "third_party/microtex/LICENSE"
 IDR_TINYXML2_LICENSE RCDATA "third_party/tinyxml2/LICENSE.txt"
 
-IDR_TRANSLATE_ENGINE RCDATA "sniplite_translate.dll"
+IDR_TRANSLATE_ENGINE RCDATA "SnapRail_translate.dll"
 IDR_TRANSLATE_LICENSE RCDATA "LICENSE-Translation.txt"
-IDR_TRANSLATE_AVX2_ENGINE RCDATA "sniplite_translate_avx2.dll"
-IDR_TRANSLATE_VULKAN_ENGINE RCDATA "sniplite_translate_vulkan.dll"
+IDR_TRANSLATE_AVX2_ENGINE RCDATA "SnapRail_translate_avx2.dll"
+IDR_TRANSLATE_VULKAN_ENGINE RCDATA "SnapRail_translate_vulkan.dll"
 IDR_TRANSLATE_MODEL RCDATA "opus-mt-en-zh-q8_0.gguf"
 /* Places and sizes only: the texts come from src/lang_text.h and the font is replaced
  * by the one of the language in use (src/app/lang.c). */
@@ -38,8 +38,8 @@ BEGIN
 END
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,5,1,7
-PRODUCTVERSION 1,5,1,7
+FILEVERSION 1,5,1,9
+PRODUCTVERSION 1,5,1,9
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -48,9 +48,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "SnapRail setup"
-      VALUE "FileVersion", "1.5.1.8"
+      VALUE "FileVersion", "1.5.1.9"
       VALUE "ProductName", "SnapRail"
-      VALUE "ProductVersion", "1.5.1.8"
+      VALUE "ProductVersion", "1.5.1.9"
       VALUE "OriginalFilename", "SnapRail_setup_amd64.exe"
       VALUE "LegalCopyright", "MIT License"
     END

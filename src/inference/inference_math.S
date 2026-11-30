@@ -3,7 +3,7 @@
 
 /* in, rows, out, n, row_stride (floats), row_count. No bias or scale.
  * Four lanes represent four output rows, retaining scalar k order. */
-FUNC sniplite_matvec_sse2
+FUNC SnapRail_matvec_sse2
         PUSHREG rbx
         PUSHREG rsi
         PUSHREG rdi
@@ -257,8 +257,8 @@ FUNC \name
 ENDF
 .endm
 
-MATVEC_AVX sniplite_matvec_fma, 0, 4
-MATVEC_AVX sniplite_matvec_wide_fma, 1, 2
+MATVEC_AVX SnapRail_matvec_fma, 0, 4
+MATVEC_AVX SnapRail_matvec_wide_fma, 1, 2
 
 /* scores, V, output, tokens, V row stride (floats), head dimensions.
  * Keep four dimension blocks in registers, updating tokens in original order. */
@@ -419,5 +419,5 @@ FUNC \name
 ENDF
 .endm
 
-WEIGHTED_V sniplite_weighted_v_sse2, 0, 4
-WEIGHTED_V sniplite_weighted_v_fma, 1, 8
+WEIGHTED_V SnapRail_weighted_v_sse2, 0, 4
+WEIGHTED_V SnapRail_weighted_v_fma, 1, 8

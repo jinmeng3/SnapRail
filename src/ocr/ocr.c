@@ -14,9 +14,9 @@ static struct {
     HMODULE dll;
     HMODULE runtime[4];
     void *ctx;
-    SnipliteOcrInit init;
-    SnipliteOcrFree free;
-    SnipliteOcrRunBgra run;
+    SnapRailOcrInit init;
+    SnapRailOcrFree free;
+    SnapRailOcrRunBgra run;
     WCHAR err[200];
     int backend;
     int selected;
@@ -107,7 +107,7 @@ bool ocr_installed(void)
     WCHAR formula_generic[MAX_PATH * 2], formula_vulkan[MAX_PATH * 2];
     ocr_dir(dir, COUNTOF(dir));
     if (!dir[0]) return false;
-    bool vulkan_engine = path_in(dir, L"sniplite_ocr_vulkan.dll", path, COUNTOF(path));
+    bool vulkan_engine = path_in(dir, L"SnapRail_ocr_vulkan.dll", path, COUNTOF(path));
     for (int i = 0; i < COUNTOF(models); ++i)
         if (!path_in(dir, models[i], path, COUNTOF(path))) return false;
     bool have_package = app_dir(package, COUNTOF(package));
@@ -253,9 +253,9 @@ static bool load_backend(const WCHAR *engine, const WCHAR *runtime_dir, const WC
         unload();
         return false;
     }
-    G.init = (SnipliteOcrInit)(void *)GetProcAddress(G.dll, "sniplite_ocr_init");
-    G.free = (SnipliteOcrFree)(void *)GetProcAddress(G.dll, "sniplite_ocr_free");
-    G.run = (SnipliteOcrRunBgra)(void *)GetProcAddress(G.dll, "sniplite_ocr_run_bgra");
+    G.init = (SnapRailOcrInit)(void *)GetProcAddress(G.dll, "SnapRail_ocr_init");
+    G.free = (SnapRailOcrFree)(void *)GetProcAddress(G.dll, "SnapRail_ocr_free");
+    G.run = (SnapRailOcrRunBgra)(void *)GetProcAddress(G.dll, "SnapRail_ocr_run_bgra");
     if (!G.init || !G.free || !G.run || !runtime_dir || !*runtime_dir ||
         lstrlenW(runtime_dir) >= COUNTOF(G.runtime_dir)) {
         unload();
@@ -289,10 +289,10 @@ bool ocr_load(const WCHAR *dir, int threads)
     }
     if (!path_in(dir, OCR_DET_MODEL, det, COUNTOF(det)) || !path_in(dir, OCR_REC_MODEL, rec, COUNTOF(rec)))
         return fail(L"A PP-OCRv6 GGUF model is missing");
-    bool vulkan_engine = path_in(dir, L"sniplite_ocr_vulkan.dll", engine_path, COUNTOF(engine_path));
+    bool vulkan_engine = path_in(dir, L"SnapRail_ocr_vulkan.dll", engine_path, COUNTOF(engine_path));
     if ((!vulkan_engine &&
-         (!extract_engine_file(dir, L"sniplite_ocr.dll", IDR_OCR_ENGINE) ||
-          !path_in(dir, L"sniplite_ocr.dll", engine_path, COUNTOF(engine_path)))) ||
+         (!extract_engine_file(dir, L"SnapRail_ocr.dll", IDR_OCR_ENGINE) ||
+          !path_in(dir, L"SnapRail_ocr.dll", engine_path, COUNTOF(engine_path)))) ||
         !extract_engine_file(dir, L"LICENSE-OCREngine.txt", IDR_OCR_ENGINE_LICENSE)) return false;
     if (default_dir) {
         bool package_gen = have_package && shared_runtime_dir(package, L"cpu-generic", package_generic, COUNTOF(package_generic));
@@ -344,7 +344,7 @@ bool ocr_load(const WCHAR *dir, int threads)
                 avx2_runtime && lstrlenW(dir) + 10 < COUNTOF(avx2_dir);
     if (avx2) {
         wsprintfW(avx2_dir, L"%s\\cpu-avx2", dir);
-        avx2 = path_in(avx2_dir, L"sniplite_ocr.dll", avx2_engine, COUNTOF(avx2_engine));
+        avx2 = path_in(avx2_dir, L"SnapRail_ocr.dll", avx2_engine, COUNTOF(avx2_engine));
     }
     int selected = -1;
     if (try_vulkan && vulkan_engine && load_backend(engine_path, vulkan_runtime, vulkan_fallback, default_dir, true))
@@ -352,8 +352,8 @@ bool ocr_load(const WCHAR *dir, int threads)
     if (selected < 0 && avx2 && load_backend(avx2_engine, avx2_runtime, avx2_fallback, true, false)) selected = 1;
     if (selected < 0) {
         if (vulkan_engine &&
-            (!extract_engine_file(dir, L"sniplite_ocr.dll", IDR_OCR_ENGINE) ||
-             !path_in(dir, L"sniplite_ocr.dll", engine_path, COUNTOF(engine_path))))
+            (!extract_engine_file(dir, L"SnapRail_ocr.dll", IDR_OCR_ENGINE) ||
+             !path_in(dir, L"SnapRail_ocr.dll", engine_path, COUNTOF(engine_path))))
             return false;
         if (load_backend(engine_path, generic_runtime, generic_fallback, default_dir, false)) selected = 0;
     }
@@ -372,8 +372,8 @@ bool ocr_load(const WCHAR *dir, int threads)
         G.ctx = G.init(det8, rec8, nthreads);
     }
     if (!G.ctx && selected > 0) {
-        if (extract_engine_file(dir, L"sniplite_ocr.dll", IDR_OCR_ENGINE) &&
-            path_in(dir, L"sniplite_ocr.dll", engine_path, COUNTOF(engine_path)) &&
+        if (extract_engine_file(dir, L"SnapRail_ocr.dll", IDR_OCR_ENGINE) &&
+            path_in(dir, L"SnapRail_ocr.dll", engine_path, COUNTOF(engine_path)) &&
             load_backend(engine_path, generic_runtime, generic_fallback, default_dir, false)) {
             selected = 0;
             G.ctx = G.init(det8, rec8, nthreads);
@@ -391,7 +391,7 @@ bool ocr_load(const WCHAR *dir, int threads)
 }
 
 
-static bool append_result(OcrOut *out, const SnipliteOcrResult *r, int w, int h, WCHAR *text, int cap)
+static bool append_result(OcrOut *out, const SnapRailOcrResult *r, int w, int h, WCHAR *text, int cap)
 {
     if (!r->text || r->text_len <= 0 || r->text_len > 32768) return true;
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, r->text, r->text_len, NULL, 0);
@@ -432,7 +432,7 @@ static bool run_band(const uint32_t *px, int stride, int w, int h, OcrOut *out)
     const size_t data_bytes = ((size_t)(h - 1) * stride + w) * sizeof *px;
     double start = now_ms();
     int count = 0;
-    const SnipliteOcrResult *results = G.run(G.ctx, (const unsigned char *)px, w, h,
+    const SnapRailOcrResult *results = G.run(G.ctx, (const unsigned char *)px, w, h,
                                            stride_bytes, data_bytes, &count);
     if (count < 0 || count > OCR_MAX_LINES || (count && !results)) {
         return fail(L"The native engine returned an invalid OCR result");

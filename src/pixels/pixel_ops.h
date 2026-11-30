@@ -1,5 +1,5 @@
-#ifndef SNIPLITE_PIXEL_OPS_H
-#define SNIPLITE_PIXEL_OPS_H
+#ifndef SNAPRAIL_PIXEL_OPS_H
+#define SNAPRAIL_PIXEL_OPS_H
 
 #include <stddef.h>
 

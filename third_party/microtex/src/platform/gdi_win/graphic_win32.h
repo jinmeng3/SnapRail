@@ -31,7 +31,7 @@ class Font_win32 : public Font {
 private:
   static const Gdiplus::FontFamily* _serif;
   static const Gdiplus::FontFamily* _sansserif;
-  // sniplite: derived faces share the family and private collection lifetime.
+  // SnapRail: derived faces share the family and private collection lifetime.
   sptr<Gdiplus::PrivateFontCollection> _collection;
   sptr<const Gdiplus::FontFamily> _ownedFamily;
 

@@ -48,8 +48,8 @@ static bool main_exe(WCHAR *exe)
     slash[1] = 0;
     static const WCHAR *names[] = {
         L"SnapRail.exe",
-        L"SnapRail_" SNIPLITE_VERSION L"_portable_x64.exe",
-        L"SnapRail_" SNIPLITE_VERSION L"_portable_with_OCR_x64.exe",
+        L"SnapRail_" SNAPRAIL_VERSION L"_portable_x64.exe",
+        L"SnapRail_" SNAPRAIL_VERSION L"_portable_with_OCR_x64.exe",
     };
     for (int i = 0; i < COUNTOF(names); i++) {
         size_t dir = (size_t)(slash + 1 - exe), name = wcslen(names[i]);
@@ -104,7 +104,7 @@ static HWND spawn_daemon(int argc, WCHAR **argv, bool is_start)
     return d;
 }
 
-/* `sniplite update [--install] [--json]`: runs here, no background process needed. */
+/* `SnapRail update [--install] [--json]`: runs here, no background process needed. */
 static int cmd_update(int ac, WCHAR **av, bool json)
 {
     bool install = false;
@@ -152,7 +152,7 @@ static int cmd_update(int ac, WCHAR **av, bool json)
     Str out = {0};
     if (json) {
         str_addf(&out, L"{\"state\":\"%s\",\"current\":\"%s\",\"latest\":\"%s\"", kState[r.state],
-                 SNIPLITE_VERSION, r.tag);
+                 SNAPRAIL_VERSION, r.tag);
         if (install)
             str_addf(&out, L",\"updated\":%s,\"installed\":%s", updated ? L"true" : L"false",
                      installed ? L"true" : L"false");
@@ -164,13 +164,13 @@ static int cmd_update(int ac, WCHAR **av, bool json)
     } else if (code != EXIT_OK) {
         str_add(&out, r.state == UPD_ERROR ? T(NET_FAILED) : T(UPD_FAILED));
     } else if (r.state == UPD_NEWER && portable_copy) {
-        str_addf(&out, T(PORTABLE_NEWER), r.tag, SNIPLITE_VERSION, url);
+        str_addf(&out, T(PORTABLE_NEWER), r.tag, SNAPRAIL_VERSION, url);
     } else if (r.state == UPD_NEWER) {
-        str_addf(&out, T(NEWER), r.tag, SNIPLITE_VERSION);
+        str_addf(&out, T(NEWER), r.tag, SNAPRAIL_VERSION);
     } else if (r.state == UPD_NONE) {
         str_add(&out, T(NO_RELEASE));
     } else {
-        str_addf(&out, T(LATEST), SNIPLITE_VERSION);
+        str_addf(&out, T(LATEST), SNAPRAIL_VERSION);
     }
     if (out.p)
         print(out.p, code != EXIT_OK && !json);
@@ -191,12 +191,12 @@ int wmain(int argc, WCHAR **argv)
     }
     const WCHAR *c = av[0];
     if (arg_eq(c, L"help") || arg_eq(c, L"-h") || arg_eq(c, L"--help") || arg_eq(c, L"/?")) {
-        print(L"SnapRail " SNIPLITE_VERSION, false);
+        print(L"SnapRail " SNAPRAIL_VERSION, false);
         print(T(HELP), false);
         return EXIT_OK;
     }
     if (arg_eq(c, L"version") || arg_eq(c, L"--version")) {
-        print(L"SnapRail " SNIPLITE_VERSION L"\n", false);
+        print(L"SnapRail " SNAPRAIL_VERSION L"\n", false);
         return EXIT_OK;
     }
     bool json = has_json(ac, av);

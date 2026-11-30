@@ -1,4 +1,4 @@
-/* Settings (sniplite.ini next to the exe) and hotkey text <-> key codes. */
+/* Settings (SnapRail.ini next to the exe) and hotkey text <-> key codes. */
 #pragma once
 #include "common.h"
 
@@ -30,7 +30,7 @@ typedef struct {
 } Config;
 
 void config_defaults(Config *c);             /* Snipaste-compatible: F1 / F3 / Shift+F3; Shift+F1 quick; for text F4 / Shift+F4 */
-bool config_load(Config *c);                 /* defaults + sniplite.ini if present */
+bool config_load(Config *c);                 /* defaults + SnapRail.ini if present */
 bool config_save(const Config *c);
 void config_set_pin_top(bool on);            /* that one setting, changed from a pin's menu: into the file */
 void config_set_exit_ask(bool on);           /* and that one, from the question itself */

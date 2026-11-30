@@ -1,4 +1,4 @@
-LIBRARY sniplite_formula
+LIBRARY SnapRail_formula
 EXPORTS
     ppformulanet_ocr_init
     ppformulanet_ocr_free

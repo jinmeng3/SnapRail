@@ -1,4 +1,4 @@
-// sniplite: retain only the original CrispEmbed 0/180-degree text-line heuristic.
+// SnapRail: retain only the original CrispEmbed 0/180-degree text-line heuristic.
 // Extracted from classical_preproc.cpp (CrispStrobe, MIT; upstream provenance retained).
 // Classical preprocessing algorithms derive from Leptonica (BSD-2-Clause, Dan Bloomberg).
 #include "text_angle.h"

@@ -49,7 +49,7 @@ struct Context {
     std::unique_ptr<ppocrv6_det::context, DetectorDeleter> detector;
     std::unique_ptr<ppocrv6_ocr_context, RecognizerDeleter> recognizer;
     std::vector<std::string> texts;
-    std::vector<SnipliteOcrResult> results;
+    std::vector<SnapRailOcrResult> results;
     std::vector<uint8_t> rgb;
     std::string detector_path, recognizer_path;
     int threads = 1;
@@ -74,7 +74,7 @@ bool initialize(Context &ctx, bool vulkan) {
         if (!ctx.detector) return false;
         ctx.recognizer.reset(ppocrv6_ocr_init(ctx.recognizer_path.c_str(), ctx.threads));
         if (!ctx.recognizer) return false;
-        fprintf(stderr, "sniplite OCR: %s models initialized\n", vulkan ? "Vulkan" : "CPU");
+        fprintf(stderr, "SnapRail OCR: %s models initialized\n", vulkan ? "Vulkan" : "CPU");
         return true;
     } catch (...) {
         return false;
@@ -337,7 +337,7 @@ bool load_bgra(Context &ctx, const uint8_t *pixels, int width, int height,
 }
 
 template <typename Prepare, typename Execute>
-const SnipliteOcrResult *run_request(void *context, int *count, const Prepare &prepare, const Execute &execute) {
+const SnapRailOcrResult *run_request(void *context, int *count, const Prepare &prepare, const Execute &execute) {
     if (!count) return nullptr;
     *count = -1;
     if (!context) return nullptr;
@@ -350,7 +350,7 @@ const SnipliteOcrResult *run_request(void *context, int *count, const Prepare &p
     RunStatus status = RunStatus::inference_failure;
     try { status = execute(ctx); } catch (...) {}
     if (status == RunStatus::inference_failure && ctx.vulkan) {
-        fprintf(stderr, "sniplite OCR: Vulkan inference failed; retrying on CPU\n");
+        fprintf(stderr, "SnapRail OCR: Vulkan inference failed; retrying on CPU\n");
         try {
             if (initialize(ctx, false)) status = execute(ctx);
         } catch (...) {}
@@ -365,7 +365,7 @@ const SnipliteOcrResult *run_request(void *context, int *count, const Prepare &p
 
 } // namespace
 
-extern "C" void *sniplite_ocr_init(const char *det, const char *rec, int threads) {
+extern "C" void *SnapRail_ocr_init(const char *det, const char *rec, int threads) {
     if (!det || !det[0] || !rec || !rec[0]) return nullptr;
     try {
         auto ctx = std::make_unique<Context>();
@@ -373,23 +373,23 @@ extern "C" void *sniplite_ocr_init(const char *det, const char *rec, int threads
         ctx->recognizer_path = rec;
         ctx->threads = std::max(1, threads);
         bool force_cpu;
-#if defined(SNIPLITE_CPU_ONLY)
+#if defined(SNAPRAIL_CPU_ONLY)
         force_cpu = true;
-#elif defined(SNIPLITE_VULKAN_PREFERRED)
+#elif defined(SNAPRAIL_VULKAN_PREFERRED)
         force_cpu = false;
 #else
         WCHAR backend[16] = {0};
-        const DWORD backend_len = GetEnvironmentVariableW(L"SNIPLITE_OCR_BACKEND", backend, 16);
+        const DWORD backend_len = GetEnvironmentVariableW(L"SNAPRAIL_OCR_BACKEND", backend, 16);
         force_cpu = backend_len == 3 && _wcsicmp(backend, L"cpu") == 0;
 #endif
         bool vulkan = false;
         if (!force_cpu) {
             try { vulkan = crispasr_gpu_device_kind_present("Vulkan"); }
-            catch (...) { fprintf(stderr, "sniplite OCR: Vulkan device discovery failed; using CPU\n"); }
+            catch (...) { fprintf(stderr, "SnapRail OCR: Vulkan device discovery failed; using CPU\n"); }
         }
         if (!initialize(*ctx, vulkan)) {
             if (!vulkan) return nullptr;
-            fprintf(stderr, "sniplite OCR: Vulkan initialization failed; retrying on CPU\n");
+            fprintf(stderr, "SnapRail OCR: Vulkan initialization failed; retrying on CPU\n");
             if (!initialize(*ctx, false)) return nullptr;
         }
         return ctx.release();
@@ -398,18 +398,18 @@ extern "C" void *sniplite_ocr_init(const char *det, const char *rec, int threads
     }
 }
 
-extern "C" void sniplite_ocr_free(void *context) {
+extern "C" void SnapRail_ocr_free(void *context) {
     try { delete static_cast<Context *>(context); } catch (...) {}
 }
 
-extern "C" const SnipliteOcrResult *sniplite_ocr_run(void *context, const char *bitmap_path, int *count) {
+extern "C" const SnapRailOcrResult *SnapRail_ocr_run(void *context, const char *bitmap_path, int *count) {
     int width = 0, height = 0;
     return run_request(context, count,
         [bitmap_path, &width, &height](Context &ctx) { return load_bitmap(bitmap_path, ctx.rgb, width, height); },
         [&width, &height](Context &ctx) { return run(ctx, ctx.rgb.data(), width, height, 3, false); });
 }
 
-extern "C" const SnipliteOcrResult *sniplite_ocr_run_bgra(void *context, const unsigned char *pixels,
+extern "C" const SnapRailOcrResult *SnapRail_ocr_run_bgra(void *context, const unsigned char *pixels,
     int width, int height, size_t stride_bytes, size_t data_bytes, int *count) {
     return run_request(context, count,
         [=](Context &ctx) {

@@ -8,7 +8,7 @@
 
 [![English](https://img.shields.io/badge/English-eaeef2?style=flat-square)](README.en.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-CN.md) [![繁體中文](https://img.shields.io/badge/%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-TW.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-eaeef2?style=flat-square)](README.ja.md) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-eaeef2?style=flat-square)](README.ko.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-eaeef2?style=flat-square)](README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-1677e5?style=flat-square)](README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-eaeef2?style=flat-square)](README.es.md)
 
-[![Version](https://img.shields.io/github/v/tag/MrTangLuyao/sniplite?sort=date&label=Version&style=flat-square&color=1677e5)](https://github.com/MrTangLuyao/sniplite/releases) [![System](https://img.shields.io/badge/System-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#download) [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-3b82f6?style=flat-square)](../LICENSE)
+[![Version](https://img.shields.io/github/v/tag/jinmeng3/SnapRail?sort=date&label=Version&style=flat-square&color=1677e5)](https://github.com/jinmeng3/SnapRail/releases) [![System](https://img.shields.io/badge/System-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#download) [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-3b82f6?style=flat-square)](../LICENSE)
 
 [**Download**](#download) | [Standard-Tastenkürzel](#standard-tastenkürzel) | [Häufige Fragen](#häufige-fragen)
 
@@ -35,9 +35,7 @@
 
 ## Download
 
-Den neuesten Installer gibt es unter [Releases](https://github.com/MrTangLuyao/sniplite/releases/latest).
-
-Es gibt sieben portable ZIP-Pakete ohne Installation und mit QR-Erkennung: ein QR-only-Paket, QR+OCR in den Varianten CPU, AVX2 und Vulkan sowie QR+OCR+FormulaNet in denselben drei Varianten. Die Namen verwenden `_portable_QR_OCR_<CPU|AVX2|Vulkan>_x64.zip` beziehungsweise `_portable_QR_OCR_FormulaNet_<CPU|AVX2|Vulkan>_x64.zip`. Vulkan versucht zuerst Vulkan, dann AVX2 und schließlich die allgemeine CPU-Version. Alle Pakete enthalten die native MicroTeX-Formelvorschau.
+Die verfügbaren Dateien gibt es unter [Releases](https://github.com/jinmeng3/SnapRail/releases/latest): den Windows-Installer, ein QR-only-Portable-Paket, Portable-Pakete mit OCR, Übersetzung und FormulaNet für CPU, AVX2 und Vulkan sowie das eigenständige OCR-Modul als ZIP. Alle Portable-Pakete enthalten die native MicroTeX-Formelvorschau.
 
 > [!TIP]
 > Das Symbol sitzt am rechten Ende der Taskleiste; ist es nicht zu sehen, klicken Sie dort auf den kleinen Pfeil. Damit es sichtbar bleibt, suchen Sie in den Windows-Einstellungen nach „Weitere Taskleistensymbole“ und schalten SnapRail ein.
@@ -117,15 +115,15 @@ SnapRail richtet sich nach der Sprache von Windows. Für eine andere öffnen Sie
 
 **Wie aktualisiere ich es?**
 
-Einmal am Tag fragt SnapRail bei GitHub nach einer neueren Version. Gibt es eine, erscheint unten rechts ein Hinweis, und ein Klick aktualisiert. Geprüft wird nur die Versionsnummer, hochgeladen wird nichts; in den Einstellungen lässt sich das abschalten. Die portablen Versionen suchen nicht nach Updates: Die neue Version gibt es unter [Releases](https://github.com/MrTangLuyao/sniplite/releases/latest).
+Einmal am Tag fragt SnapRail bei GitHub nach einer neueren Version. Gibt es eine, erscheint unten rechts ein Hinweis, und ein Klick aktualisiert. Geprüft wird nur die Versionsnummer, hochgeladen wird nichts; in den Einstellungen lässt sich das abschalten. Die portablen Versionen suchen nicht nach Updates: Die neue Version gibt es unter [Releases](https://github.com/jinmeng3/SnapRail/releases/latest).
 
 **Wie deinstalliere ich es?**
 
-Klicken Sie im Startmenü im Ordner sniplite auf „sniplite deinstallieren“. Programm, Einstellungen und Verknüpfungen werden entfernt.
+Klicken Sie im Startmenü im Ordner SnapRail auf „SnapRail deinstallieren“. Programm, Einstellungen und Verknüpfungen werden entfernt.
 
 **Gibt es eine Befehlszeile?**
 
-Ja. `sniplite help` zeigt alle Befehle.
+Ja. `SnapRail help` zeigt alle Befehle.
 
 ## Einstellungen
 
@@ -141,7 +139,7 @@ Ja. `sniplite help` zeigt alle Befehle.
 
 ## Open Source von Dritten
 
-SnapRail selbst nutzt nur die Systembibliotheken von Windows. Das optionale Texterkennungsmodul ist die Arbeit anderer und wird unverändert mit deren Lizenzen oder Links darauf weitergegeben (im Ordner `ocr` des Moduls und auf der [Seite des Moduls](https://github.com/MrTangLuyao/sniplite/releases/tag/ocr-4)):
+SnapRail selbst nutzt nur die Systembibliotheken von Windows. Das optionale Texterkennungsmodul ist die Arbeit anderer und wird unverändert mit deren Lizenzen oder Links darauf weitergegeben (im Ordner `ocr` des Moduls und auf der [Releases-Seite](https://github.com/jinmeng3/SnapRail/releases/latest)):
 
 - [CrispEmbed](https://github.com/CrispStrobe/CrispEmbed)-Laufzeit (MIT-Lizenz); CrispEmbed-, GGML- und Komponentenhinweise sind im OCR-Modul enthalten
 - PP-OCRv6-Modelle von [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), Copyright (c) PaddlePaddle Authors, Apache-Lizenz 2.0; die GGUF-Fassung stammt von CrispEmbed

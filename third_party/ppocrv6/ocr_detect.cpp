@@ -16,7 +16,7 @@
 
 #include "ocr_detect.h"
 #include "core/gguf_loader.h"
-#if defined(SNIPLITE_INFERENCE_ASM)
+#if defined(SNAPRAIL_INFERENCE_ASM)
 #include "ocr_detect_kernels.h"
 #endif
 
@@ -191,7 +191,7 @@ static bool load_impl(context ** out, const char * path, int n_threads, bool for
     // computes on the GPU; Metal/CPU-only boxes keep the CPU default above.
     // OCR_DETECT_USE_GPU=0 forces CPU, =1 forces the GPU path (either kind);
     // unset = the per-kind default.
-#if defined(SNIPLITE_VULKAN_PREFERRED)
+#if defined(SNAPRAIL_VULKAN_PREFERRED)
     ctx->backend = nullptr;
     for (size_t i = 0; i < ggml_backend_dev_count() && !ctx->backend && !force_cpu; ++i) {
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);
@@ -214,7 +214,7 @@ static bool load_impl(context ** out, const char * path, int n_threads, bool for
     if (ggml_backend_is_cpu(ctx->backend)) ggml_backend_cpu_set_n_threads(ctx->backend, std::max(1, n_threads));
 
     if (!core_gguf::load_weights(path, ctx->backend, "det", ctx->wl)) {
-#if defined(SNIPLITE_VULKAN_PREFERRED)
+#if defined(SNAPRAIL_VULKAN_PREFERRED)
         if (!force_cpu && !ggml_backend_is_cpu(ctx->backend)) {
             core_gguf::free_weights(ctx->wl);
             crispasr_free_gpu_backend(ctx->backend);
@@ -923,8 +923,8 @@ static std::vector<text_box> extract_boxes(const float * prob_map, int map_w, in
 
     // Binarize
     std::vector<uint8_t> binary(map_w * map_h, 0);
-#if defined(SNIPLITE_INFERENCE_ASM)
-    sniplite_detect_threshold_sse2(prob_map, binary.data(), binary.size(), prob_threshold);
+#if defined(SNAPRAIL_INFERENCE_ASM)
+    SnapRail_detect_threshold_sse2(prob_map, binary.data(), binary.size(), prob_threshold);
 #else
     for (int i = 0; i < map_w * map_h; i++) {
         // prob_map is [W, H] in ggml layout (column-major: prob_map[x + y*W])
@@ -948,8 +948,8 @@ static std::vector<text_box> extract_boxes(const float * prob_map, int map_w, in
     // adjacent lines and are better handled by the recognizer cropper.
     std::vector<uint8_t> expanded(dilation > 0 ? binary.size() : 0);
     for (int pass = 0; pass < std::min(dilation, 2); pass++) {
-#if defined(SNIPLITE_INFERENCE_ASM)
-        sniplite_detect_dilate3x3_sse2(binary.data(), expanded.data(), map_w, map_h);
+#if defined(SNAPRAIL_INFERENCE_ASM)
+        SnapRail_detect_dilate3x3_sse2(binary.data(), expanded.data(), map_w, map_h);
 #else
         for (int y = 0; y < map_h; y++) {
             for (int x = 0; x < map_w; x++) {
@@ -1160,7 +1160,7 @@ static std::vector<text_box> detect_with_options(context * ctx, const float * pi
                                                  int dilation, int max_candidates, score_mode scoring,
                                                  bool checked = false, bool score_undilated = false) {
     if (!ctx || !pixels) return {};
-#if defined(SNIPLITE_VULKAN_PREFERRED)
+#if defined(SNAPRAIL_VULKAN_PREFERRED)
     auto retry_on_cpu = [&]() -> std::vector<text_box> {
         if (ctx->force_cpu) return {};
         fprintf(stderr, "ocr_detect: Vulkan detector failed; retrying on CPU\n");
@@ -1184,7 +1184,7 @@ static std::vector<text_box> detect_with_options(context * ctx, const float * pi
     if (bench)
         fprintf(stderr, "[ocr-detect-bench] graph compute: %.1f ms\n",
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-#if defined(SNIPLITE_VULKAN_PREFERRED)
+#if defined(SNAPRAIL_VULKAN_PREFERRED)
     if (prob_map.empty()) return retry_on_cpu();
 #else
     if (prob_map.empty()) return {};

@@ -10,7 +10,7 @@
 #include "core/gpu_backend_pref.h"
 #include "ggml-cpu.h"
 #include "core/env_gate.h"
-#if defined(SNIPLITE_OCR_PREPROCESS)
+#if defined(SNAPRAIL_OCR_PREPROCESS)
 #include "ocr_preprocess.h"
 #endif
 
@@ -287,7 +287,7 @@ static bool apply_deconv2(const conv & c, const std::vector<float> & x, int h, i
     if (c.b && c.bf.empty()) c.bf = to_f32(c.b);
     const auto & ww = c.wf;
     const auto & bb = c.bf;
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
     if (h > 0 && w > 0 && c.ic > 0) {
         const size_t plane = (size_t)h * w;
         const size_t weight_stride = (size_t)c.oc * 4;
@@ -296,9 +296,9 @@ static bool apply_deconv2(const conv & c, const std::vector<float> & x, int h, i
             const float * weights = ww.data() + (size_t)oc * 4;
             float * output = y.data() + (size_t)oc * plane * 4;
 #ifdef __FMA__
-            sniplite_deconv2_fma(x.data(), weights, output, w, plane, weight_stride, c.ic);
+            SnapRail_deconv2_fma(x.data(), weights, output, w, plane, weight_stride, c.ic);
 #else
-            sniplite_deconv2_sse2(x.data(), weights, output, w, plane, weight_stride, c.ic);
+            SnapRail_deconv2_sse2(x.data(), weights, output, w, plane, weight_stride, c.ic);
 #endif
         }
     }
@@ -865,7 +865,7 @@ context * init(const char * path, int n_threads, bool prefer_vulkan) {
     c->n_threads = std::max(1, n_threads);
     // CPU builds load and compute on the CPU backend. Avoid initializing an
     // unused GPU while loading weights for the CPU detector graph.
-#if defined(SNIPLITE_VULKAN_PREFERRED)
+#if defined(SNAPRAIL_VULKAN_PREFERRED)
     c->backend = nullptr;
     if (prefer_vulkan) {
         for (size_t i = 0; i < ggml_backend_dev_count() && !c->backend; ++i) {
@@ -978,7 +978,7 @@ void free(context * c) {
 
 std::vector<box> detect_raw(context * c, const uint8_t * px, int w, int h, int channels, float threshold, bool bgra) {
     if (!c) return {};
-    // sniplite: a failed run must not expose the previous probability map.
+    // SnapRail: a failed run must not expose the previous probability map.
     c->last_prob.clear();
     c->last_h = c->last_w = 0;
     c->last_stages.clear();
@@ -989,7 +989,7 @@ std::vector<box> detect_raw(context * c, const uint8_t * px, int w, int h, int c
     const detprof::report prof_report;
     const auto started = std::chrono::steady_clock::now();
     std::vector<float> input((size_t)3 * h * w);
-#if defined(SNIPLITE_OCR_PREPROCESS)
+#if defined(SNAPRAIL_OCR_PREPROCESS)
     if (bgra) ocr_normalize_bgra(input.data(), px, (size_t)h * w);
     else ocr_normalize_rgb(input.data(), px, (size_t)h * w, channels);
 #else

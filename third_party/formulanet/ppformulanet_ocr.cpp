@@ -5,7 +5,7 @@
 //   autoregressive decoder layers, logits, and greedy argmax, then retry on CPU
 // - Confidence calculation and beam-search ranking remain CPU-side
 // Source archive SHA-256: 4dd5a0eebca5f3147741dd8170c8da61986f464da27a0d268220f7451685686e
-// sniplite changes: immutable decoder weight cache; matching Windows GGML SDK
+// SnapRail changes: immutable decoder weight cache; matching Windows GGML SDK
 // headers and import definitions are in ggml/.
 
 #include "ppformulanet_ocr.h"
@@ -819,13 +819,13 @@ static void run_encoder(ppformulanet_ocr_context * ctx, const float * rgb, int H
 }
 
 static void run_encoder_preferred(ppformulanet_ocr_context * ctx, const float * input, int H, int W) {
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     const bool try_graph = !ctx->vulkan_failed;
 #else
     const bool try_graph = !core_env::on("PPFN_SCALAR_ENCODER");
 #endif
     if (try_graph && ctx->enc_sched && run_encoder_ggml(ctx, input, H, W)) return;
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     if (ctx->enc_sched_is_vulkan) {
         ctx->vulkan_failed = true;
         fprintf(stderr, "ppfn: Vulkan encoder failed; retrying on CPU\n");
@@ -841,7 +841,7 @@ static void run_encoder_preferred(ppformulanet_ocr_context * ctx, const float * 
 static bool ppfn_linear_matrix_vulkan(ppformulanet_ocr_context * ctx, const float * input, int rows, int in_dim,
                                       int out_dim, const ggml_tensor * weight, const ggml_tensor * bias,
                                       std::vector<float> & output) {
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     if (ctx->vulkan_failed || !ctx->enc_sched_is_vulkan || !ctx->enc_sched) return false;
     size_t meta_size = ggml_tensor_overhead() * 64 + ggml_graph_overhead_custom(32, false);
     std::vector<uint8_t> meta(meta_size);
@@ -883,7 +883,7 @@ static void project_encoder(ppformulanet_ocr_context * ctx) {
     const int E = ctx->hparams.enc_hidden;
     const int D = ctx->hparams.dec_d_model;
 
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     if (ppfn_linear_matrix_vulkan(ctx, ctx->enc_out.data(), N, E, D, ctx->proj_w, ctx->proj_b, ctx->proj_out)) {
         fprintf(stderr, "ppfn: projected on Vulkan (%d, %d)\n", N, D);
         return;
@@ -917,7 +917,7 @@ static void precompute_cross_kv(ppformulanet_ocr_context * ctx) {
         ctx->cross_k_cache[li].resize(N * D);
         ctx->cross_v_cache[li].resize(N * D);
 
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
         std::vector<float> gpu_k, gpu_v;
         if (ppfn_linear_matrix_vulkan(ctx, ctx->proj_out.data(), N, D, D, ctx->dec_layers[li].cross_k_w,
                                       ctx->dec_layers[li].cross_k_b, gpu_k) &&
@@ -948,7 +948,7 @@ static void precompute_cross_kv(ppformulanet_ocr_context * ctx) {
 static bool decoder_step_vulkan(ppformulanet_ocr_context * ctx, int tok, int step,
                                 std::vector<std::vector<float>> & kv_k, std::vector<std::vector<float>> & kv_v,
                                 std::vector<float> & logits) {
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     if (ctx->vulkan_failed || !ctx->enc_sched_is_vulkan || !ctx->enc_sched) return false;
     const auto & hp = ctx->hparams;
     const int D = hp.dec_d_model, V = hp.vocab_size, N = ctx->n_enc_tokens;
@@ -1112,7 +1112,7 @@ static std::vector<float> decoder_step(ppformulanet_ocr_context * ctx, int tok, 
                                        std::vector<std::vector<float>> & kv_k, std::vector<std::vector<float>> & kv_v,
                                        PpfnDecoderScratch & scratch) {
     ctx->decoder_step_vulkan_used = false;
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     std::vector<float> gpu_logits;
     if (decoder_step_vulkan(ctx, tok, step, kv_k, kv_v, gpu_logits)) return gpu_logits;
     if (ctx->enc_sched_is_vulkan) {
@@ -1253,7 +1253,7 @@ static std::vector<int> greedy_decode(ppformulanet_ocr_context * ctx) {
         auto logits = decoder_step(ctx, tok, step, kv_k, kv_v, scratch);
 
         // Greedy argmax
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
         int best = ctx->decoder_step_vulkan_used ? ctx->decoder_step_argmax : 0;
         float best_s = logits[best];
         if (!ctx->decoder_step_vulkan_used) {
@@ -1411,7 +1411,7 @@ ppformulanet_ocr_context * ppformulanet_ocr_init(const char * model_path, int n_
     auto ctx = std::make_unique<ppformulanet_ocr_context>();
     ctx->n_threads = n_threads > 0 ? n_threads : 1;
 
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     static std::once_flag backend_plugins_once;
     std::call_once(backend_plugins_once, [model_path]() {
         std::string plugin_dir = model_path ? model_path : ".";
@@ -1492,7 +1492,7 @@ ppformulanet_ocr_context * ppformulanet_ocr_init(const char * model_path, int n_
 
     ctx->bench = core_env::on("CRISPEMBED_PPFN_BENCH");
 
-#ifdef SNIPLITE_VULKAN_PREFERRED
+#ifdef SNAPRAIL_VULKAN_PREFERRED
     // Use a Vulkan device explicitly; never silently select another accelerator.
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);

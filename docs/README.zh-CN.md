@@ -8,7 +8,7 @@
 
 [![English](https://img.shields.io/badge/English-eaeef2?style=flat-square)](../README.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-1677e5?style=flat-square)](README.zh-CN.md) [![繁體中文](https://img.shields.io/badge/%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-TW.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-eaeef2?style=flat-square)](README.ja.md) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-eaeef2?style=flat-square)](README.ko.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-eaeef2?style=flat-square)](README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-eaeef2?style=flat-square)](README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-eaeef2?style=flat-square)](README.es.md)
 
-[![版本](https://img.shields.io/github/v/tag/MrTangLuyao/sniplite?sort=date&label=%E7%89%88%E6%9C%AC&style=flat-square&color=1677e5)](https://github.com/MrTangLuyao/sniplite/releases) [![系统](https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#下载) [![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-3b82f6?style=flat-square)](../LICENSE)
+[![版本](https://img.shields.io/github/v/tag/jinmeng3/SnapRail?sort=date&label=%E7%89%88%E6%9C%AC&style=flat-square&color=1677e5)](https://github.com/jinmeng3/SnapRail/releases) [![系统](https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-Windows%2010%20%2F%2011-3b82f6?style=flat-square)](#下载) [![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-3b82f6?style=flat-square)](../LICENSE)
 
 [**下载**](#下载) | [默认快捷键](#默认快捷键) | [常见问题](#常见问题)
 
@@ -35,9 +35,7 @@
 
 ## 下载
 
-到 [Releases](https://github.com/MrTangLuyao/sniplite/releases/latest) 下载最新版安装。
-
-提供七种免安装便携 ZIP：QR 专用一种、QR+OCR 的 CPU／AVX2／Vulkan 版，以及 QR+OCR+FormulaNet 的 CPU／AVX2／Vulkan 版。文件名分别使用 `_portable_QR_OCR_<CPU|AVX2|Vulkan>_x64.zip` 和 `_portable_QR_OCR_FormulaNet_<CPU|AVX2|Vulkan>_x64.zip`。Vulkan 版依次尝试 Vulkan、AVX2、通用 CPU。全部内建 MicroTeX 原生公式预览，支持 LaTeX 编辑、实时渲染、语法错误提示，以及按钮或 `Ctrl+Enter` 复制；不需另装预览运行库。`LICENSE-MicroTeX.txt` 随程序提供。
+到 [Releases](https://github.com/jinmeng3/SnapRail/releases/latest) 下载最新版。Release 提供 Windows 安装版、二维码专用便携版、包含 OCR、翻译和 FormulaNet 的 CPU／AVX2／Vulkan 三种便携版，以及单独的 OCR 模块 ZIP。全部便携版均内建 MicroTeX 原生公式预览。
 
 > [!TIP]
 > 图标在任务栏右下角，没看到的话点一下那里的小箭头。想让它一直显示，在 Windows 设置里搜索“其他系统托盘图标”，把 SnapRail 打开。
@@ -117,15 +115,15 @@
 
 **怎么更新？**
 
-软件每天会到 GitHub 看一眼有没有新版本，有的话右下角会提示，点一下就能更新。只查版本号，不上传任何数据，不想要可以在首选项里关掉。便携版不检查更新，需要新版本时到 [Releases](https://github.com/MrTangLuyao/sniplite/releases/latest) 重新下载。
+软件每天会到 GitHub 看一眼有没有新版本，有的话右下角会提示，点一下就能更新。只查版本号，不上传任何数据，不想要可以在首选项里关掉。便携版不检查更新，需要新版本时到 [Releases](https://github.com/jinmeng3/SnapRail/releases/latest) 重新下载。
 
 **怎么卸载？**
 
-在开始菜单的 sniplite 文件夹里点“卸载 sniplite”，程序、设置和快捷方式都会删掉。
+在开始菜单的 SnapRail 文件夹里点“卸载 SnapRail”，程序、设置和快捷方式都会删掉。
 
 **能用命令行吗？**
 
-能，运行 sniplite help 就能看到用法。
+能，运行 SnapRail help 就能看到用法。
 
 如果主程序以管理员权限运行，也请以管理员权限运行命令行程序；普通权限的命令行程序不会向提权后的主程序发送命令。
 
@@ -144,7 +142,7 @@
 
 ## 第三方开源组件
 
-SnapRail 本身只用到 Windows 自带的系统库。可选的文字识别模块是别人的成果，原样提供，并附带它们的许可证或许可条款的链接（在模块的 `ocr` 文件夹里，也在[模块的发布页](https://github.com/MrTangLuyao/sniplite/releases/tag/ocr-4)）：
+SnapRail 本身只用到 Windows 自带的系统库。可选的文字识别模块是别人的成果，原样提供，并附带它们的许可证或许可条款的链接（在模块的 `ocr` 文件夹里，也在[发布页](https://github.com/jinmeng3/SnapRail/releases/latest)）：
 
 - [CrispEmbed](https://github.com/CrispStrobe/CrispEmbed) 运行库，MIT 许可证；CrispEmbed、GGML 与组件的版权声明随 OCR 模块提供
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv6 模型，Copyright (c) PaddlePaddle Authors，Apache 2.0 许可证；GGUF 版本由 CrispEmbed 提供

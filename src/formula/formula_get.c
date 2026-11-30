@@ -22,7 +22,7 @@ static const FormulaFile files[] = {
     {L"NOTICE.marker", 4252u},
     {L"NOTICE.sheenbidi", 433u},
     {L"NOTICE.teleocr", 3276u},
-    {L"sniplite_formula.dll", 0, IDR_FORMULA_ENGINE},
+    {L"SnapRail_formula.dll", 0, IDR_FORMULA_ENGINE},
     {L"LICENSE-FormulaEngine.txt", 0, IDR_FORMULA_ENGINE_LICENSE},
 };
 
@@ -104,7 +104,7 @@ static bool file_size(const WCHAR *path, DWORD size)
 bool formula_installed(void)
 {
     WCHAR dir[MAX_PATH * 2], path[MAX_PATH * 2], tmp[MAX_PATH * 2];
-    if (!paths(L"sniplite_formula_vulkan.dll", dir, path, tmp, COUNTOF(dir))) return false;
+    if (!paths(L"SnapRail_formula_vulkan.dll", dir, path, tmp, COUNTOF(dir))) return false;
     bool vulkan_engine = file_size(path, 0);
     for (int i = 0; i < COUNTOF(files); i++) {
         if (!vulkan_engine && lstrcmpW(files[i].name, L"ggml-vulkan.dll") == 0) continue;
@@ -286,7 +286,7 @@ static bool remove_known_dir_files(const WCHAR *root, const WCHAR *subdir, bool 
             *good = false;
     }
     if (remove_engine) {
-        static const WCHAR *const engine_names[] = {L"sniplite_formula.dll", L"LICENSE-FormulaEngine.txt"};
+        static const WCHAR *const engine_names[] = {L"SnapRail_formula.dll", L"LICENSE-FormulaEngine.txt"};
         for (int i = 0; i < COUNTOF(engine_names); ++i) {
             wsprintfW(path, L"%s\\%s", dir, engine_names[i]);
             if (!DeleteFileW(path) && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
@@ -308,7 +308,7 @@ bool formula_remove(void)
         do {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
             if (keep_runtime && lstrcmpiW(fd.cFileName, files[0].name) &&
-                lstrcmpiW(fd.cFileName, L"sniplite_formula.dll") &&
+                lstrcmpiW(fd.cFileName, L"SnapRail_formula.dll") &&
                 lstrcmpiW(fd.cFileName, L"LICENSE-FormulaEngine.txt")) continue;
             wsprintfW(tmp, L"%s\\%s", dir, fd.cFileName);
             if (!DeleteFileW(tmp) && GetLastError() != ERROR_FILE_NOT_FOUND) good = false;

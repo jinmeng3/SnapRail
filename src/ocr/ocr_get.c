@@ -7,10 +7,10 @@
 #include "resource.h"
 
 /* The published OCR zip. Its size is used for download progress. */
-#define MODULE_TAG UPDATE_REPO L"/releases/download/v" SNIPLITE_VERSION L"/"
-#define MODULE_PATH MODULE_TAG L"sniplite_ocr.zip"
-#define MODULE_BYTES 10859361u
-#define QR_MODULE_PATH UPDATE_REPO L"/releases/download/v" SNIPLITE_VERSION L"/sniplite_" SNIPLITE_VERSION L"_portable_QR_x64.zip"
+#define MODULE_TAG UPDATE_REPO L"/releases/download/v" SNAPRAIL_VERSION L"/"
+#define MODULE_PATH MODULE_TAG L"SnapRail_ocr.zip"
+#define MODULE_BYTES 10859417u
+#define QR_MODULE_PATH UPDATE_REPO L"/releases/download/v" SNAPRAIL_VERSION L"/SnapRail_" SNAPRAIL_VERSION L"_portable_QR_x64.zip"
 #define QR_ARCHIVE_LIMIT (8u * 1024u * 1024u)
 #define QR_HELPER_SIZE 3248056u
 #define QR_LICENSE_SIZE 11560u
@@ -31,7 +31,7 @@ static const Part kParts[] = {
     {L"PP-OCRv6_tiny_rec-f16.gguf", 2390272,
      {0x55,0x20,0x12,0x2d,0x9b,0xa9,0x17,0xa2,0x28,0x95,0xc4,0x8a,0x2b,0xee,0xec,0x96,
       0xff,0x4f,0x7b,0x7c,0xcb,0x61,0xa4,0x0a,0xd4,0xc7,0x11,0xbe,0x01,0x8b,0xeb,0x59}},
-    {L"sniplite_ocr.dll", 0, {0}, IDR_OCR_ENGINE},
+    {L"SnapRail_ocr.dll", 0, {0}, IDR_OCR_ENGINE},
     {L"LICENSE-OCREngine.txt", 0, {0}, IDR_OCR_ENGINE_LICENSE},
     {L"shared-runtime\\cpu-generic\\crispembed.dll", 7956992,
      {0x35,0x74,0x39,0xa1,0xf4,0x3b,0x1c,0x97,0x16,0x62,0x48,0xc7,0x59,0x09,0x11,0x3c,
@@ -57,7 +57,7 @@ static const Part kParts[] = {
     {L"shared-runtime\\cpu-generic\\msvcp140.dll", 553552,
      {0xde,0xf4,0x6a,0xa6,0xa8,0xf7,0x2f,0x27,0xba,0xfa,0xc0,0xc4,0x33,0x34,0x41,0x94,
       0x86,0xa4,0xd1,0xdc,0xdb,0x6c,0x47,0x9a,0x8e,0xf7,0x03,0x4b,0x3e,0x1f,0xa4,0xcb}},
-    {L"cpu-avx2\\sniplite_ocr.dll", 819712,
+    {L"cpu-avx2\\SnapRail_ocr.dll", 819712,
      {0x0f,0x23,0xdf,0x87,0x4f,0x24,0x62,0xcf,0xe6,0x74,0x8f,0xbc,0xc9,0xca,0x04,0x74,
       0x7b,0xaf,0x88,0xf4,0xdb,0x27,0x28,0xb1,0xb5,0x57,0x1a,0xe5,0x69,0x8d,0x58,0x86}, 0, true},
     {L"shared-runtime\\cpu-avx2\\ggml.dll", 2817022,
@@ -694,10 +694,8 @@ static bool qr_delete_file(const WCHAR *name, const WCHAR *suffix)
 bool qr_remove(void)
 {
     bool ok = qr_delete_file(L"SnapRail_qr.exe", L"");
-    ok = qr_delete_file(L"sniplite_qr.exe", L"") && ok;
     ok = qr_delete_file(L"LICENSE-ZXing.txt", L"") && ok;
     qr_delete_file(L"SnapRail_qr.exe", L".part");
-    qr_delete_file(L"sniplite_qr.exe", L".part");
     qr_delete_file(L"LICENSE-ZXing.txt", L".part");
     return ok;
 }
@@ -757,9 +755,6 @@ static bool qr_entry(const uint8_t *zip, size_t dir_at, const uint8_t *e, uint32
 
 static int qr_zip_unpack(const uint8_t *zip, size_t n)
 {
-    static const uint8_t legacy_helper_sha[32] = {
-        0x52,0x54,0x2e,0xf7,0x67,0x5e,0x46,0x23,0x55,0x29,0x3f,0x4b,0x76,0xdf,0x2e,0x00,
-        0x23,0x25,0x3c,0xc8,0xc2,0x17,0xd6,0x83,0x0e,0x71,0x57,0xf6,0xad,0x5a,0xe4,0x46};
     static const uint8_t snaprail_helper_sha[32] = {
         0x94,0xe0,0x5b,0xe9,0x47,0x7a,0xd1,0x0c,0x7a,0x66,0x27,0xb2,0x44,0x72,0x14,0xc2,
         0x7d,0x19,0x8e,0x44,0xbf,0x41,0xa5,0xae,0xcc,0x2d,0xcc,0xe1,0xac,0x46,0x26,0xea};
@@ -787,13 +782,9 @@ static int qr_zip_unpack(const uint8_t *zip, size_t n)
             goto done;
         const uint8_t *entry = e;
         e += 46 + nlen + rd16(e + 30) + rd16(e + 32);
-        bool snaprail_helper = nlen == sizeof("SnapRail_qr.exe") - 1 && !memcmp(entry + 46, "SnapRail_qr.exe", nlen);
-        bool legacy_helper = nlen == sizeof("sniplite_qr.exe") - 1 && !memcmp(entry + 46, "sniplite_qr.exe", nlen);
-        if (snaprail_helper || legacy_helper) {
-            const char *entry_name = snaprail_helper ? "SnapRail_qr.exe" : "sniplite_qr.exe";
+        if (nlen == sizeof("SnapRail_qr.exe") - 1 && !memcmp(entry + 46, "SnapRail_qr.exe", nlen)) {
             if (got_helper || !qr_entry(zip, dir_at, entry, nlen, at, csize, usize, method, flags,
-                                        entry_name, QR_HELPER_SIZE,
-                                        snaprail_helper ? snaprail_helper_sha : legacy_helper_sha,
+                                        "SnapRail_qr.exe", QR_HELPER_SIZE, snaprail_helper_sha,
                                         &helper, &helper_mem))
                 goto done;
             got_helper = true;

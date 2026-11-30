@@ -1,4 +1,4 @@
-/* Resource ids shared by sniplite.rc and the C sources. */
+/* Resource ids shared by SnapRail.rc and the C sources. */
 #pragma once
 
 #define IDI_APP 1

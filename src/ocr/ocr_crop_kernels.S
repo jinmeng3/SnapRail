@@ -13,7 +13,7 @@
 /* The two low lanes carry x/y. Each output coordinate is recomputed from its
  * integer index with divss; no reciprocal approximation or coordinate stepping.
  * Only the three original multiply/add expressions contract in the FMA body.
- * rcx points at sniplite_ocr_crop_params (see its checked layout in the header).
+ * rcx points at SnapRail_ocr_crop_params (see its checked layout in the header).
  */
 .macro CROP_KERNEL name, fused
 FUNC \name
@@ -38,32 +38,32 @@ FUNC \name
         ENDPROLOG
 
         mov rbx, rcx
-        mov rsi, qword ptr [rbx + SNIPLITE_CROP_SRC]
-        mov rdi, qword ptr [rbx + SNIPLITE_CROP_DST]
-        mov r12d, dword ptr [rbx + SNIPLITE_CROP_WIDTH]
-        mov r13d, dword ptr [rbx + SNIPLITE_CROP_HEIGHT]
+        mov rsi, qword ptr [rbx + SNAPRAIL_CROP_SRC]
+        mov rdi, qword ptr [rbx + SNAPRAIL_CROP_DST]
+        mov r12d, dword ptr [rbx + SNAPRAIL_CROP_WIDTH]
+        mov r13d, dword ptr [rbx + SNAPRAIL_CROP_HEIGHT]
         dec r12d
         dec r13d
-        mov ebp, dword ptr [rbx + SNIPLITE_CROP_CHANNELS]
-        mov r14d, dword ptr [rbx + SNIPLITE_CROP_OUT_WIDTH]
-        mov r15d, dword ptr [rbx + SNIPLITE_CROP_OUT_HEIGHT]
+        mov ebp, dword ptr [rbx + SNAPRAIL_CROP_CHANNELS]
+        mov r14d, dword ptr [rbx + SNAPRAIL_CROP_OUT_WIDTH]
+        mov r15d, dword ptr [rbx + SNAPRAIL_CROP_OUT_HEIGHT]
 
-        movss xmm6, dword ptr [rbx + SNIPLITE_CROP_X]
-        movss xmm0, dword ptr [rbx + SNIPLITE_CROP_Y]
+        movss xmm6, dword ptr [rbx + SNAPRAIL_CROP_X]
+        movss xmm0, dword ptr [rbx + SNAPRAIL_CROP_Y]
         unpcklps xmm6, xmm0                 /* top origin */
-        movss xmm7, dword ptr [rbx + SNIPLITE_CROP_X + 4]
-        movss xmm0, dword ptr [rbx + SNIPLITE_CROP_Y + 4]
+        movss xmm7, dword ptr [rbx + SNAPRAIL_CROP_X + 4]
+        movss xmm0, dword ptr [rbx + SNAPRAIL_CROP_Y + 4]
         unpcklps xmm7, xmm0
         subps xmm7, xmm6                   /* top delta */
-        movss xmm8, dword ptr [rbx + SNIPLITE_CROP_X + 12]
-        movss xmm0, dword ptr [rbx + SNIPLITE_CROP_Y + 12]
+        movss xmm8, dword ptr [rbx + SNAPRAIL_CROP_X + 12]
+        movss xmm0, dword ptr [rbx + SNAPRAIL_CROP_Y + 12]
         unpcklps xmm8, xmm0                 /* bottom origin */
-        movss xmm9, dword ptr [rbx + SNIPLITE_CROP_X + 8]
-        movss xmm0, dword ptr [rbx + SNIPLITE_CROP_Y + 8]
+        movss xmm9, dword ptr [rbx + SNAPRAIL_CROP_X + 8]
+        movss xmm0, dword ptr [rbx + SNAPRAIL_CROP_Y + 8]
         unpcklps xmm9, xmm0
         subps xmm9, xmm8                   /* bottom delta */
 
-        mov ecx, dword ptr [rbx + SNIPLITE_CROP_PAD]
+        mov ecx, dword ptr [rbx + SNAPRAIL_CROP_PAD]
         add ecx, ecx
         mov eax, r14d
         dec eax
@@ -86,7 +86,7 @@ FUNC \name
 
 .Lcrop_row_\@:
         mov eax, r11d
-        sub eax, dword ptr [rbx + SNIPLITE_CROP_PAD]
+        sub eax, dword ptr [rbx + SNAPRAIL_CROP_PAD]
         pxor xmm11, xmm11
         cvtsi2ss xmm11, eax
         divss xmm11, xmm14
@@ -97,7 +97,7 @@ FUNC \name
 
 .Lcrop_pixel_\@:
         mov eax, r10d
-        sub eax, dword ptr [rbx + SNIPLITE_CROP_PAD]
+        sub eax, dword ptr [rbx + SNAPRAIL_CROP_PAD]
         pxor xmm0, xmm0
         cvtsi2ss xmm0, eax
         divss xmm0, xmm10
@@ -147,7 +147,7 @@ FUNC \name
         cmp edx, r13d
         cmovg edx, r13d
 
-        mov ecx, dword ptr [rbx + SNIPLITE_CROP_WIDTH]
+        mov ecx, dword ptr [rbx + SNAPRAIL_CROP_WIDTH]
         imul rdx, rcx
         add rdx, rax
         imul rdx, rbp
@@ -213,5 +213,5 @@ FUNC \name
 ENDF
 .endm
 
-CROP_KERNEL sniplite_ocr_crop_sse2, 0
-CROP_KERNEL sniplite_ocr_crop_fma, 1
+CROP_KERNEL SnapRail_ocr_crop_sse2, 0
+CROP_KERNEL SnapRail_ocr_crop_fma, 1

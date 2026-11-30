@@ -2,7 +2,7 @@
 #include "../app/config.h"
 #include "../ocr/ocr.h"
 
-#define TRANSLATE_DLL L"sniplite_translate.dll"
+#define TRANSLATE_DLL L"SnapRail_translate.dll"
 #define TRANSLATE_MODEL L"opus-mt-en-zh-q8_0.gguf"
 typedef void *(*TranslateInit)(const char *, const char *, int);
 typedef int (*TranslateRun)(void *, const char *, char *, int);
@@ -117,9 +117,9 @@ static bool translate_load(void)
         return false;
     }
 
-    TranslateInit init = (TranslateInit)(void *)GetProcAddress(dll_module, "sniplite_opusmt_init");
-    TranslateRun run = (TranslateRun)(void *)GetProcAddress(dll_module, "sniplite_opusmt_translate");
-    TranslateFree free_ctx = (TranslateFree)(void *)GetProcAddress(dll_module, "sniplite_opusmt_free");
+    TranslateInit init = (TranslateInit)(void *)GetProcAddress(dll_module, "SnapRail_opusmt_init");
+    TranslateRun run = (TranslateRun)(void *)GetProcAddress(dll_module, "SnapRail_opusmt_translate");
+    TranslateFree free_ctx = (TranslateFree)(void *)GetProcAddress(dll_module, "SnapRail_opusmt_free");
     if (!init || !run || !free_ctx) {
         mem_free(model_utf8);
         mem_free(runtime_utf8);

@@ -1,4 +1,4 @@
-/* sniplite - lightweight screenshot tool. Shared declarations. */
+/* SnapRail - lightweight screenshot tool. Shared declarations. */
 #pragma once
 
 #ifndef UNICODE
@@ -21,10 +21,10 @@
 #include <stdbool.h>
 #include <string.h>
 
-#define SNIPLITE_VERSION L"1.5.1.8"
+#define SNAPRAIL_VERSION L"1.5.1.9"
 
-#define DAEMON_CLASS L"sniplite.daemon"
-#define DAEMON_MUTEX L"Local\\sniplite.daemon"
+#define DAEMON_CLASS L"SnapRail.daemon"
+#define DAEMON_MUTEX L"Local\\SnapRail.daemon"
 
 /* IPC over WM_COPYDATA. Request payload: cwd, then argv, separated by IPC_SEP. */
 #define IPC_REQ   0x4C534E01u
@@ -90,7 +90,7 @@ void str_free(Str *s);
 /* ---- ipc.c (client side, shared by SnapRail.exe and SnapRail.com) ---------------- */
 HWND ipc_find(void);
 HWND ipc_find_dialog(const WCHAR *mark); /* the open dialog carrying that mark (settings.h), or NULL */
-void ipc_close(HWND w);                  /* tells a sniplite window to close, with what is open in front of it */
+void ipc_close(HWND w);                  /* tells a SnapRail window to close, with what is open in front of it */
 /* Run a command in the daemon. Returns its exit code, or -1 if it could not be reached. */
 int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply);
 

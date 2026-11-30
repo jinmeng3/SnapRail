@@ -6,7 +6,7 @@ if not exist build\SnapRail.exe (echo build\SnapRail.exe is missing: run build.b
 if not exist build\SnapRail_qr.exe (echo build\SnapRail_qr.exe is missing: run build.bat first & exit /b 1)
 if not exist build\SnapRail.com (echo build\SnapRail.com is missing: run build.bat first & exit /b 1)
 if not exist third_party\zxing-cpp\LICENSE (echo third_party\zxing-cpp\LICENSE is missing & exit /b 1)
-for /f "tokens=3" %%v in ('findstr /C:"#define SNIPLITE_VERSION" src\common.h') do set V=%%v
+for /f "tokens=3" %%v in ('findstr /C:"#define SNAPRAIL_VERSION" src\common.h') do set V=%%v
 set V=%V:L"=%
 set V=%V:"=%
 set D=build\dist\SnapRail_%V%_portable_QR_x64

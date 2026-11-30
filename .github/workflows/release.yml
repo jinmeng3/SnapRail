@@ -1,0 +1,104 @@
+name: Build and publish release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Check tag matches application version
+        id: version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $versionLine = Select-String -Path src/common.h -Pattern '^#define SNAPRAIL_VERSION L"([^"]+)"$'
+          if (-not $versionLine) { throw 'Could not read SNAPRAIL_VERSION from src/common.h' }
+          $version = $versionLine.Matches[0].Groups[1].Value
+          $tagVersion = $env:RELEASE_TAG -replace '^v', ''
+          if ($tagVersion -ne $version) {
+            throw "Tag $env:RELEASE_TAG does not match SNAPRAIL_VERSION $version"
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+
+      - name: Install MinGW-w64 toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc
+
+      - name: Install Ninja
+        run: choco install ninja --yes --no-progress
+
+      - name: Verify build tools
+        shell: pwsh
+        run: |
+          gcc --version
+          g++ --version
+          dlltool --version
+          windres --version
+          cmake --version
+          ninja --version
+
+      - name: Prepare release models and CrispEmbed runtime
+        shell: pwsh
+        run: |
+          $inputs = Join-Path $env:GITHUB_WORKSPACE 'build/release-inputs'
+          $runtime = Join-Path $inputs 'crispembed-windows-x86_64-vulkan'
+          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+          Copy-Item assets/PP-OCRv6_tiny_det-f16.gguf, assets/PP-OCRv6_tiny_rec-f16.gguf $inputs
+          $archive = Join-Path $env:RUNNER_TEMP 'crispembed-v0.17.19-vulkan.zip'
+          Invoke-WebRequest -Uri 'https://github.com/CrispStrobe/CrispEmbed/releases/download/v0.17.19/crispembed-windows-x86_64-vulkan.zip' -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $runtime -Force
+          $required = @('crispembed.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-vulkan.dll', 'Apache-2.0.txt', 'LICENSE', 'NOTICE.marker', 'NOTICE.sheenbidi', 'NOTICE.teleocr')
+          foreach ($file in $required) {
+            if (-not (Test-Path (Join-Path $runtime $file))) { throw "CrispEmbed runtime is missing $file" }
+          }
+          "SNAPRAIL_MODEL_DIR=$inputs" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build SnapRail
+        run: cmd /c build.bat
+
+      - name: Package release files
+        run: cmd /c package-all.bat
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          body: |
+            ## 推荐下载
+
+            - **大多数用户：** [Windows 安装版](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_setup_amd64.exe)
+            - **免安装、仅需二维码识别：** [二维码便携版](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_${{ steps.version.outputs.version }}_portable_QR_x64.zip)
+
+            ## 其他便携版
+
+            - 二维码 + OCR + 翻译 + FormulaNet： [CPU](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_${{ steps.version.outputs.version }}_portable_OCR_Translation_FormulaNet_CPU_x64.zip) · [AVX2](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_${{ steps.version.outputs.version }}_portable_OCR_Translation_FormulaNet_AVX2_x64.zip) · [Vulkan](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_${{ steps.version.outputs.version }}_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip)
+            FormulaNet 便携包包含 OCR、翻译引擎和 OpusMT 模型。
+            - 单独安装 OCR 模块：[OCR 模块 ZIP](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_ocr.zip)
+
+            GitHub 自动生成的本次变更说明接在下方。
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            build/dist/SnapRail_setup_amd64.exe
+            build/dist/SnapRail_*_portable_QR_x64.zip
+            build/dist/SnapRail_*_portable_OCR_Translation_FormulaNet_*.zip
+            build/stage/SnapRail_ocr.zip

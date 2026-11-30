@@ -1,6 +1,6 @@
-LIBRARY sniplite_ocr
+LIBRARY SnapRail_ocr
 EXPORTS
-    sniplite_ocr_init
-    sniplite_ocr_free
-    sniplite_ocr_run
-    sniplite_ocr_run_bgra
+    SnapRail_ocr_init
+    SnapRail_ocr_free
+    SnapRail_ocr_run
+    SnapRail_ocr_run_bgra

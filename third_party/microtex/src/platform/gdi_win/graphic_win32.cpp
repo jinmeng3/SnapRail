@@ -2,7 +2,7 @@
 
 #if defined(BUILD_WIN32) && !defined(MEM_CHECK)
 
-// sniplite: Windows headers must precede the adapter's namespace imports.
+// SnapRail: Windows headers must precede the adapter's namespace imports.
 #include <windows.h>
 #include <wtypes.h>
 #include <gdiplus.h>

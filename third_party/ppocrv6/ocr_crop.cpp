@@ -2,7 +2,7 @@
 #include "text_angle.h"
 #include "core/env_gate.h"
 
-#if defined(SNIPLITE_INFERENCE_ASM)
+#if defined(SNAPRAIL_INFERENCE_ASM)
 #include "ocr_crop_kernels.h"
 #endif
 
@@ -247,15 +247,15 @@ std::vector<uint8_t> extract_quad(const uint8_t * pixels, int width, int height,
     const int ow = std::max(1, (int)std::lround(std::max(dist(0, 1), dist(3, 2))) + 2 * pad);
     const int oh = std::max(1, (int)std::lround(std::max(dist(0, 3), dist(1, 2))) + 2 * pad);
     std::vector<uint8_t> result((size_t)ow * oh * channels);
-#if defined(SNIPLITE_INFERENCE_ASM)
-    const sniplite_ocr_crop_params params{
+#if defined(SNAPRAIL_INFERENCE_ASM)
+    const SnapRail_ocr_crop_params params{
         pixels, result.data(), width, height, channels, ow, oh, pad,
         {x[0], x[1], x[2], x[3]}, {y[0], y[1], y[2], y[3]}
     };
 #if defined(__FMA__)
-    sniplite_ocr_crop_fma(&params);
+    SnapRail_ocr_crop_fma(&params);
 #else
-    sniplite_ocr_crop_sse2(&params);
+    SnapRail_ocr_crop_sse2(&params);
 #endif
 #else
     for (int oy = 0; oy < oh; ++oy) {

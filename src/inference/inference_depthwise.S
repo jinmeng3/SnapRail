@@ -1,5 +1,5 @@
 /* Horizontally complete depthwise windows, including clipped vertical rows.
- * SnipliteDepthwiseRow: src=0, dst=8, weights=16, row_stride=24 (floats),
+ * SnapRailDepthwiseRow: src=0, dst=8, weights=16, row_stride=24 (floats),
  * length=32, stride=36, bias=40, rows=44. src/weights start at the first
  * valid ky; rows is 1..kernel and weights retain the kernel-wide row pitch.
  */
@@ -204,7 +204,7 @@ FUNC \name
 ENDF
 .endm
 
-DEPTHWISE sniplite_depthwise3_sse2, 3, 0, 4
-DEPTHWISE sniplite_depthwise5_sse2, 5, 0, 4
-DEPTHWISE sniplite_depthwise3_fma, 3, 1, 8
-DEPTHWISE sniplite_depthwise5_fma, 5, 1, 8
+DEPTHWISE SnapRail_depthwise3_sse2, 3, 0, 4
+DEPTHWISE SnapRail_depthwise5_sse2, 5, 0, 4
+DEPTHWISE SnapRail_depthwise3_fma, 3, 1, 8
+DEPTHWISE SnapRail_depthwise5_fma, 5, 1, 8

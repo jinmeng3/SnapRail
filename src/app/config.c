@@ -1,5 +1,5 @@
 /* Settings file and hotkey names.
- * sniplite.ini lives next to the exe and is only written from the preferences window;
+ * SnapRail.ini lives next to the exe and is only written from the preferences window;
  * without it everything uses the defaults. */
 #include "config.h"
 #include "lang.h"
@@ -190,10 +190,10 @@ static void ini_utf8(const char *text, const char *key, WCHAR *out, int cap)
 }
 
 /* which of the n words of k the setting key holds: the first when it is none of them */
-static int ini_pick(const WCHAR *path, const WCHAR *key, const WCHAR *const *k, int n)
+static int ini_pick(const WCHAR *path, const WCHAR *section, const WCHAR *key, const WCHAR *const *k, int n)
 {
     WCHAR v[64];
-    GetPrivateProfileStringW(L"sniplite", key, k[0], v, COUNTOF(v), path);
+    GetPrivateProfileStringW(section, key, k[0], v, COUNTOF(v), path);
     for (int i = n - 1; i > 0; i--)
         if (arg_eq(v, k[i]))
             return i;
@@ -205,32 +205,35 @@ bool config_load(Config *c)
     config_defaults(c);
     WCHAR path[MAX_PATH];
     config_path(path, MAX_PATH);
-    if (!path[0] || GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+    if (!path[0])
+        return false;
+    const WCHAR *section = L"SnapRail";
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
         return false;
     WCHAR v[64];
     for (int id = 1; id < HK_COUNT; id++) {
         UINT mod, vk;
-        GetPrivateProfileStringW(L"sniplite", kHkKeys[id], L"\x1F", v, COUNTOF(v), path);
+        GetPrivateProfileStringW(section, kHkKeys[id], L"\x1F", v, COUNTOF(v), path);
         if (v[0] != 0x1F && hotkey_parse(v, &mod, &vk)) { /* a bad value keeps the default */
             c->mod[id] = mod;
             c->vk[id] = vk;
         }
     }
-    GetPrivateProfileStringW(L"sniplite", L"capture", L"dxgi", v, COUNTOF(v), path);
+    GetPrivateProfileStringW(section, L"capture", L"dxgi", v, COUNTOF(v), path);
     c->gdi = arg_eq(v, L"gdi");
-    c->tray = GetPrivateProfileIntW(L"sniplite", L"tray", 1, path) != 0;
-    c->pin_top = GetPrivateProfileIntW(L"sniplite", L"pin_top", 1, path) != 0;
-    c->rack_bottom = GetPrivateProfileIntW(L"sniplite", L"rack_bottom", 0, path) != 0;
-    c->pin_text = GetPrivateProfileIntW(L"sniplite", L"pin_text", 1, path) != 0;
-    c->auto_update = GetPrivateProfileIntW(L"sniplite", L"auto_update", 1, path) != 0;
-    c->exit_ask = GetPrivateProfileIntW(L"sniplite", L"exit_ask", 1, path) != 0;
-    c->also_save = GetPrivateProfileIntW(L"sniplite", L"also_save", 0, path) != 0;
-    c->block_fullscreen = GetPrivateProfileIntW(L"sniplite", L"block_fullscreen", 0, path) != 0;
-    c->theme = ini_pick(path, L"theme", kThemes, COUNTOF(kThemes));
-    c->detect = ini_pick(path, L"detect", kDetects, COUNTOF(kDetects));
-    c->name = ini_pick(path, L"file_name", kNames, NAME_COUNT);
-    c->ocr_backend = ini_pick(path, L"ocr_backend", kInference, COUNTOF(kInference));
-    c->formula_backend = ini_pick(path, L"formula_backend", kInference, COUNTOF(kInference));
+    c->tray = GetPrivateProfileIntW(section, L"tray", 1, path) != 0;
+    c->pin_top = GetPrivateProfileIntW(section, L"pin_top", 1, path) != 0;
+    c->rack_bottom = GetPrivateProfileIntW(section, L"rack_bottom", 0, path) != 0;
+    c->pin_text = GetPrivateProfileIntW(section, L"pin_text", 1, path) != 0;
+    c->auto_update = GetPrivateProfileIntW(section, L"auto_update", 1, path) != 0;
+    c->exit_ask = GetPrivateProfileIntW(section, L"exit_ask", 1, path) != 0;
+    c->also_save = GetPrivateProfileIntW(section, L"also_save", 0, path) != 0;
+    c->block_fullscreen = GetPrivateProfileIntW(section, L"block_fullscreen", 0, path) != 0;
+    c->theme = ini_pick(path, section, L"theme", kThemes, COUNTOF(kThemes));
+    c->detect = ini_pick(path, section, L"detect", kDetects, COUNTOF(kDetects));
+    c->name = ini_pick(path, section, L"file_name", kNames, NAME_COUNT);
+    c->ocr_backend = ini_pick(path, section, L"ocr_backend", kInference, COUNTOF(kInference));
+    c->formula_backend = ini_pick(path, section, L"formula_backend", kInference, COUNTOF(kInference));
     char *text = ini_text(path);
     ini_utf8(text, "save_dir", c->save_dir, COUNTOF(c->save_dir));
     if (!c->save_dir[0]) /* as 1.4 called it */
@@ -251,7 +254,7 @@ bool config_save(const Config *c)
     str_add(&s, T(INI_1));
     str_add(&s, T(INI_2));
     str_add(&s, T(INI_3));
-    str_add(&s, L"[sniplite]\r\n");
+    str_add(&s, L"[SnapRail]\r\n");
     for (int id = 1; id < HK_COUNT; id++) {
         WCHAR k[40];
         hotkey_format(c->mod[id], c->vk[id], k);

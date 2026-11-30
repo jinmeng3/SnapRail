@@ -130,11 +130,11 @@ static bool load(void)
     WCHAR legacy_root[MAX_PATH * 2], legacy_avx[MAX_PATH * 2], legacy_generic[MAX_PATH * 2];
     struct Candidate { const WCHAR *engine, *runtime, *fallback; bool vulkan; } candidate[3];
     int count = 0;
-    bool have_vk_engine = runtime_path(L"sniplite_formula_vulkan.dll", vk_engine, COUNTOF(vk_engine));
+    bool have_vk_engine = runtime_path(L"SnapRail_formula_vulkan.dll", vk_engine, COUNTOF(vk_engine));
     bool have_avx_engine = IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) &&
-                           runtime_path(L"cpu-avx2\\sniplite_formula.dll", avx_engine, COUNTOF(avx_engine));
-    bool have_generic_engine = runtime_path(L"cpu-generic\\sniplite_formula.dll", generic_engine, COUNTOF(generic_engine));
-    bool have_root_engine = runtime_path(L"sniplite_formula.dll", root_engine, COUNTOF(root_engine));
+                           runtime_path(L"cpu-avx2\\SnapRail_formula.dll", avx_engine, COUNTOF(avx_engine));
+    bool have_generic_engine = runtime_path(L"cpu-generic\\SnapRail_formula.dll", generic_engine, COUNTOF(generic_engine));
+    bool have_root_engine = runtime_path(L"SnapRail_formula.dll", root_engine, COUNTOF(root_engine));
     bool have_vk_runtime = shared_runtime_dir(L"vulkan", vk_runtime, COUNTOF(vk_runtime)) && runtime_complete(vk_runtime, true);
     bool have_avx_runtime = shared_runtime_dir(L"cpu-avx2", avx_runtime, COUNTOF(avx_runtime)) && runtime_complete(avx_runtime, false);
     bool have_generic_runtime = shared_runtime_dir(L"cpu-generic", generic_runtime, COUNTOF(generic_runtime)) && runtime_complete(generic_runtime, false);

@@ -2,7 +2,7 @@
  *   X(name, 简体中文, 繁體中文, English, 日本語, 한국어, Français, Deutsch, Español)
  * Included several times with different X (lang.h: the numbers S_<name>; lang.c: the
  * texts; lang.inc: the numbers for the assembly). Each program has its own rows:
- * sniplite.com (CONSOLE), the installer (SETUP), sniplite.exe (neither).
+ * SnapRail.com (CONSOLE), the installer (SETUP), SnapRail.exe (neither).
  * A row's texts take the same % arguments in the same order. */
 
 #if defined(CONSOLE)
@@ -10,16 +10,16 @@
 X(HELP,
   "：又快又轻的截图工具\n"
   "\n"
-  "  sniplite                     启动（已启动就看状态）\n"
-  "  sniplite capture             开始截图，和按 F1 一样\n"
-  "  sniplite capture --full --out a.png        整个屏幕存成文件\n"
-  "  sniplite capture --rect 0,0,800,600        截这块区域到剪贴板\n"
-  "  sniplite pin [图片]          贴到屏幕，不给图片就贴剪贴板\n"
-  "  sniplite ocr                 框选一块区域识别文字，加 --copy 直接复制\n"
-  "  sniplite settings            打开首选项\n"
-  "  sniplite update              检查更新，--install 安装新版（便携版打开下载页）\n"
-  "  sniplite status              看状态\n"
-  "  sniplite quit                退出\n"
+  "  SnapRail                     启动（已启动就看状态）\n"
+  "  SnapRail capture             开始截图，和按 F1 一样\n"
+  "  SnapRail capture --full --out a.png        整个屏幕存成文件\n"
+  "  SnapRail capture --rect 0,0,800,600        截这块区域到剪贴板\n"
+  "  SnapRail pin [图片]          贴到屏幕，不给图片就贴剪贴板\n"
+  "  SnapRail ocr                 框选一块区域识别文字，加 --copy 直接复制\n"
+  "  SnapRail settings            打开首选项\n"
+  "  SnapRail update              检查更新，--install 安装新版（便携版打开下载页）\n"
+  "  SnapRail status              看状态\n"
+  "  SnapRail quit                退出\n"
   "\n"
   "小提示：\n"
   "  capture 还能加 --clip（复制）、--pin（贴图），可以一起用\n"
@@ -31,16 +31,16 @@ X(HELP,
 
   "：又快又輕的截圖工具\n"
   "\n"
-  "  sniplite                     啟動（已啟動就看狀態）\n"
-  "  sniplite capture             開始截圖，和按 F1 一樣\n"
-  "  sniplite capture --full --out a.png        整個螢幕存成檔案\n"
-  "  sniplite capture --rect 0,0,800,600        截這塊區域到剪貼簿\n"
-  "  sniplite pin [圖片]          貼到螢幕，不給圖片就貼剪貼簿\n"
-  "  sniplite ocr                 框選一塊區域辨識文字，加 --copy 直接複製\n"
-  "  sniplite settings            開啟偏好設定\n"
-  "  sniplite update              檢查更新，--install 安裝新版（便攜版開啟下載頁）\n"
-  "  sniplite status              看狀態\n"
-  "  sniplite quit                結束\n"
+  "  SnapRail                     啟動（已啟動就看狀態）\n"
+  "  SnapRail capture             開始截圖，和按 F1 一樣\n"
+  "  SnapRail capture --full --out a.png        整個螢幕存成檔案\n"
+  "  SnapRail capture --rect 0,0,800,600        截這塊區域到剪貼簿\n"
+  "  SnapRail pin [圖片]          貼到螢幕，不給圖片就貼剪貼簿\n"
+  "  SnapRail ocr                 框選一塊區域辨識文字，加 --copy 直接複製\n"
+  "  SnapRail settings            開啟偏好設定\n"
+  "  SnapRail update              檢查更新，--install 安裝新版（便攜版開啟下載頁）\n"
+  "  SnapRail status              看狀態\n"
+  "  SnapRail quit                結束\n"
   "\n"
   "小提示：\n"
   "  capture 還能加 --clip（複製）、--pin（貼圖），可以一起用\n"
@@ -52,16 +52,16 @@ X(HELP,
 
   ": fast, light screenshots\n"
   "\n"
-  "  sniplite                     start (shows the status if already running)\n"
-  "  sniplite capture             start a capture, like pressing F1\n"
-  "  sniplite capture --full --out a.png        save the whole screen to a file\n"
-  "  sniplite capture --rect 0,0,800,600        copy that area to the clipboard\n"
-  "  sniplite pin [image]         pin an image, or the clipboard without one\n"
-  "  sniplite ocr                 select an area and read its text; --copy copies it at once\n"
-  "  sniplite settings            open Settings\n"
-  "  sniplite update              check for updates; --install installs it (portable builds open the release page)\n"
-  "  sniplite status              show the status\n"
-  "  sniplite quit                quit\n"
+  "  SnapRail                     start (shows the status if already running)\n"
+  "  SnapRail capture             start a capture, like pressing F1\n"
+  "  SnapRail capture --full --out a.png        save the whole screen to a file\n"
+  "  SnapRail capture --rect 0,0,800,600        copy that area to the clipboard\n"
+  "  SnapRail pin [image]         pin an image, or the clipboard without one\n"
+  "  SnapRail ocr                 select an area and read its text; --copy copies it at once\n"
+  "  SnapRail settings            open Settings\n"
+  "  SnapRail update              check for updates; --install installs it (portable builds open the release page)\n"
+  "  SnapRail status              show the status\n"
+  "  SnapRail quit                quit\n"
   "\n"
   "Tips:\n"
   "  capture also takes --clip (copy) and --pin (pin), together if you like\n"
@@ -73,16 +73,16 @@ X(HELP,
 
   "：軽くて速いスクリーンショットツール\n"
   "\n"
-  "  sniplite                     起動（起動済みなら状態を表示）\n"
-  "  sniplite capture             キャプチャ開始（F1 と同じ）\n"
-  "  sniplite capture --full --out a.png        画面全体をファイルに保存\n"
-  "  sniplite capture --rect 0,0,800,600        この範囲をクリップボードにコピー\n"
-  "  sniplite pin [画像]          画像をピン留め（省略時はクリップボード）\n"
-  "  sniplite ocr                 範囲を選んで文字を読み取る。--copy でそのままコピー\n"
-  "  sniplite settings            設定を開く\n"
-  "  sniplite update              更新を確認（--install でインストール、ポータブル版はリリースページを開く）\n"
-  "  sniplite status              状態を表示\n"
-  "  sniplite quit                終了\n"
+  "  SnapRail                     起動（起動済みなら状態を表示）\n"
+  "  SnapRail capture             キャプチャ開始（F1 と同じ）\n"
+  "  SnapRail capture --full --out a.png        画面全体をファイルに保存\n"
+  "  SnapRail capture --rect 0,0,800,600        この範囲をクリップボードにコピー\n"
+  "  SnapRail pin [画像]          画像をピン留め（省略時はクリップボード）\n"
+  "  SnapRail ocr                 範囲を選んで文字を読み取る。--copy でそのままコピー\n"
+  "  SnapRail settings            設定を開く\n"
+  "  SnapRail update              更新を確認（--install でインストール、ポータブル版はリリースページを開く）\n"
+  "  SnapRail status              状態を表示\n"
+  "  SnapRail quit                終了\n"
   "\n"
   "ヒント：\n"
   "  capture には --clip（コピー）と --pin（ピン留め）も付けられます（併用可）\n"
@@ -94,16 +94,16 @@ X(HELP,
 
   ": 가볍고 빠른 화면 캡처 도구\n"
   "\n"
-  "  sniplite                     시작 (실행 중이면 상태 표시)\n"
-  "  sniplite capture             캡처 시작 (F1과 같음)\n"
-  "  sniplite capture --full --out a.png        전체 화면을 파일로 저장\n"
-  "  sniplite capture --rect 0,0,800,600        이 영역을 클립보드에 복사\n"
-  "  sniplite pin [이미지]        화면에 고정 (이미지가 없으면 클립보드)\n"
-  "  sniplite ocr                 영역을 선택해 텍스트 인식, --copy 는 바로 복사\n"
-  "  sniplite settings            설정 열기\n"
-  "  sniplite update              업데이트 확인 (--install로 설치, 포터블 버전은 릴리스 페이지 열기)\n"
-  "  sniplite status              상태 표시\n"
-  "  sniplite quit                종료\n"
+  "  SnapRail                     시작 (실행 중이면 상태 표시)\n"
+  "  SnapRail capture             캡처 시작 (F1과 같음)\n"
+  "  SnapRail capture --full --out a.png        전체 화면을 파일로 저장\n"
+  "  SnapRail capture --rect 0,0,800,600        이 영역을 클립보드에 복사\n"
+  "  SnapRail pin [이미지]        화면에 고정 (이미지가 없으면 클립보드)\n"
+  "  SnapRail ocr                 영역을 선택해 텍스트 인식, --copy 는 바로 복사\n"
+  "  SnapRail settings            설정 열기\n"
+  "  SnapRail update              업데이트 확인 (--install로 설치, 포터블 버전은 릴리스 페이지 열기)\n"
+  "  SnapRail status              상태 표시\n"
+  "  SnapRail quit                종료\n"
   "\n"
   "팁:\n"
   "  capture에 --clip(복사), --pin(고정)을 함께 쓸 수 있습니다\n"
@@ -115,16 +115,16 @@ X(HELP,
 
   " : des captures d'écran rapides et légères\n"
   "\n"
-  "  sniplite                     démarrer (ou afficher l'état si déjà lancé)\n"
-  "  sniplite capture             lancer une capture, comme avec F1\n"
-  "  sniplite capture --full --out a.png        enregistrer tout l'écran dans un fichier\n"
-  "  sniplite capture --rect 0,0,800,600        copier cette zone dans le presse-papiers\n"
-  "  sniplite pin [image]         épingler une image, sinon le presse-papiers\n"
-  "  sniplite ocr                 sélectionner une zone et lire son texte ; --copy le copie aussitôt\n"
-  "  sniplite settings            ouvrir les préférences\n"
-  "  sniplite update              chercher une mise à jour ; --install l'installe (portable : page de publication)\n"
-  "  sniplite status              afficher l'état\n"
-  "  sniplite quit                quitter\n"
+  "  SnapRail                     démarrer (ou afficher l'état si déjà lancé)\n"
+  "  SnapRail capture             lancer une capture, comme avec F1\n"
+  "  SnapRail capture --full --out a.png        enregistrer tout l'écran dans un fichier\n"
+  "  SnapRail capture --rect 0,0,800,600        copier cette zone dans le presse-papiers\n"
+  "  SnapRail pin [image]         épingler une image, sinon le presse-papiers\n"
+  "  SnapRail ocr                 sélectionner une zone et lire son texte ; --copy le copie aussitôt\n"
+  "  SnapRail settings            ouvrir les préférences\n"
+  "  SnapRail update              chercher une mise à jour ; --install l'installe (portable : page de publication)\n"
+  "  SnapRail status              afficher l'état\n"
+  "  SnapRail quit                quitter\n"
   "\n"
   "Astuces :\n"
   "  capture accepte aussi --clip (copier) et --pin (épingler), ensemble si besoin\n"
@@ -136,16 +136,16 @@ X(HELP,
 
   ": schnelles, schlankes Screenshot-Tool\n"
   "\n"
-  "  sniplite                     starten (zeigt den Status, wenn es schon läuft)\n"
-  "  sniplite capture             Aufnahme starten, wie mit F1\n"
-  "  sniplite capture --full --out a.png        ganzen Bildschirm in eine Datei speichern\n"
-  "  sniplite capture --rect 0,0,800,600        diesen Bereich in die Zwischenablage kopieren\n"
-  "  sniplite pin [Bild]          Bild anheften, ohne Bild die Zwischenablage\n"
-  "  sniplite ocr                 Bereich wählen und Text erkennen; --copy kopiert ihn sofort\n"
-  "  sniplite settings            Einstellungen öffnen\n"
-  "  sniplite update              nach Updates suchen; --install installiert sie (portable Versionen öffnen die Release-Seite)\n"
-  "  sniplite status              Status anzeigen\n"
-  "  sniplite quit                beenden\n"
+  "  SnapRail                     starten (zeigt den Status, wenn es schon läuft)\n"
+  "  SnapRail capture             Aufnahme starten, wie mit F1\n"
+  "  SnapRail capture --full --out a.png        ganzen Bildschirm in eine Datei speichern\n"
+  "  SnapRail capture --rect 0,0,800,600        diesen Bereich in die Zwischenablage kopieren\n"
+  "  SnapRail pin [Bild]          Bild anheften, ohne Bild die Zwischenablage\n"
+  "  SnapRail ocr                 Bereich wählen und Text erkennen; --copy kopiert ihn sofort\n"
+  "  SnapRail settings            Einstellungen öffnen\n"
+  "  SnapRail update              nach Updates suchen; --install installiert sie (portable Versionen öffnen die Release-Seite)\n"
+  "  SnapRail status              Status anzeigen\n"
+  "  SnapRail quit                beenden\n"
   "\n"
   "Tipps:\n"
   "  capture kennt auch --clip (kopieren) und --pin (anheften), auch zusammen\n"
@@ -157,16 +157,16 @@ X(HELP,
 
   ": capturas de pantalla rápidas y ligeras\n"
   "\n"
-  "  sniplite                     iniciar (o ver el estado si ya está en ejecución)\n"
-  "  sniplite capture             iniciar una captura, como con F1\n"
-  "  sniplite capture --full --out a.png        guardar toda la pantalla en un archivo\n"
-  "  sniplite capture --rect 0,0,800,600        copiar esa zona al portapapeles\n"
-  "  sniplite pin [imagen]        fijar una imagen o, sin ella, el portapapeles\n"
-  "  sniplite ocr                 seleccionar una zona y leer su texto; --copy lo copia al momento\n"
-  "  sniplite settings            abrir los ajustes\n"
-  "  sniplite update              buscar actualizaciones; --install la instala (portable abre la página de publicación)\n"
-  "  sniplite status              ver el estado\n"
-  "  sniplite quit                salir\n"
+  "  SnapRail                     iniciar (o ver el estado si ya está en ejecución)\n"
+  "  SnapRail capture             iniciar una captura, como con F1\n"
+  "  SnapRail capture --full --out a.png        guardar toda la pantalla en un archivo\n"
+  "  SnapRail capture --rect 0,0,800,600        copiar esa zona al portapapeles\n"
+  "  SnapRail pin [imagen]        fijar una imagen o, sin ella, el portapapeles\n"
+  "  SnapRail ocr                 seleccionar una zona y leer su texto; --copy lo copia al momento\n"
+  "  SnapRail settings            abrir los ajustes\n"
+  "  SnapRail update              buscar actualizaciones; --install la instala (portable abre la página de publicación)\n"
+  "  SnapRail status              ver el estado\n"
+  "  SnapRail quit                salir\n"
   "\n"
   "Consejos:\n"
   "  capture también admite --clip (copiar) y --pin (fijar), juntos si quieres\n"
@@ -196,10 +196,10 @@ X(START_FAILED,
   "SnapRail.exe n'a pas démarré correctement\n", "SnapRail.exe ist nicht richtig gestartet\n",
   "SnapRail.exe no se inició correctamente\n")
 X(UPD_USAGE,
-  "用法：sniplite update [--install] [--json]\n", "用法：sniplite update [--install] [--json]\n",
-  "Usage: sniplite update [--install] [--json]\n", "使い方：sniplite update [--install] [--json]\n",
-  "사용법: sniplite update [--install] [--json]\n", "Usage : sniplite update [--install] [--json]\n",
-  "Aufruf: sniplite update [--install] [--json]\n", "Uso: sniplite update [--install] [--json]\n")
+  "用法：SnapRail update [--install] [--json]\n", "用法：SnapRail update [--install] [--json]\n",
+  "Usage: SnapRail update [--install] [--json]\n", "使い方：SnapRail update [--install] [--json]\n",
+  "사용법: SnapRail update [--install] [--json]\n", "Usage : SnapRail update [--install] [--json]\n",
+  "Aufruf: SnapRail update [--install] [--json]\n", "Uso: SnapRail update [--install] [--json]\n")
 X(DOWNLOADING,
   "正在下载新版本...\n", "正在下載新版本...\n", "Downloading the new version...\n",
   "新バージョンをダウンロード中...\n", "새 버전 다운로드 중...\n",
@@ -219,22 +219,22 @@ X(UPD_FAILED,
   "Échec de la mise à jour. Réessayez plus tard\n", "Update fehlgeschlagen. Später erneut versuchen\n",
   "Error al actualizar. Inténtalo más tarde\n")
 X(PORTABLE_NEWER,
-  "有新版本 %s（现在是 %s）。运行 sniplite update --install 可在本地更新：%s\n", "有新版本 %s（目前是 %s）。运行 sniplite update --install 可在本地更新：%s\n",
-  "New version %s (this is %s). Run sniplite update --install to update locally: %s\n",
-  "新バージョン %s があります（現在は %s）。sniplite update --install でローカル更新できます：%s\n",
-  "새 버전 %s (현재 %s). sniplite update --install로 로컬 업데이트: %s\n",
-  "Nouvelle version %s (actuelle : %s). Exécutez sniplite update --install pour mettre à jour localement : %s\n",
-  "Neue Version %s (installiert: %s). Mit sniplite update --install lokal aktualisieren: %s\n",
-  "Nueva versión %s (actual: %s). Ejecuta sniplite update --install para actualizar localmente: %s\n")
+  "有新版本 %s（现在是 %s）。运行 SnapRail update --install 可在本地更新：%s\n", "有新版本 %s（目前是 %s）。运行 SnapRail update --install 可在本地更新：%s\n",
+  "New version %s (this is %s). Run SnapRail update --install to update locally: %s\n",
+  "新バージョン %s があります（現在は %s）。SnapRail update --install でローカル更新できます：%s\n",
+  "새 버전 %s (현재 %s). SnapRail update --install로 로컬 업데이트: %s\n",
+  "Nouvelle version %s (actuelle : %s). Exécutez SnapRail update --install pour mettre à jour localement : %s\n",
+  "Neue Version %s (installiert: %s). Mit SnapRail update --install lokal aktualisieren: %s\n",
+  "Nueva versión %s (actual: %s). Ejecuta SnapRail update --install para actualizar localmente: %s\n")
 X(NEWER,
-  "有新版本 %s（现在是 %s），运行 sniplite update --install 安装\n",
-  "有新版本 %s（現在是 %s），執行 sniplite update --install 安裝\n",
-  "New version %s (this is %s). Run sniplite update --install to install it\n",
-  "新バージョン %s があります（現在は %s）。sniplite update --install でインストールできます\n",
-  "새 버전 %s (현재 %s). sniplite update --install로 설치하세요\n",
-  "Nouvelle version %s (actuelle : %s). Lancez sniplite update --install pour l'installer\n",
-  "Neue Version %s (installiert: %s). Mit sniplite update --install installieren\n",
-  "Nueva versión %s (actual: %s). Ejecuta sniplite update --install para instalarla\n")
+  "有新版本 %s（现在是 %s），运行 SnapRail update --install 安装\n",
+  "有新版本 %s（現在是 %s），執行 SnapRail update --install 安裝\n",
+  "New version %s (this is %s). Run SnapRail update --install to install it\n",
+  "新バージョン %s があります（現在は %s）。SnapRail update --install でインストールできます\n",
+  "새 버전 %s (현재 %s). SnapRail update --install로 설치하세요\n",
+  "Nouvelle version %s (actuelle : %s). Lancez SnapRail update --install pour l'installer\n",
+  "Neue Version %s (installiert: %s). Mit SnapRail update --install installieren\n",
+  "Nueva versión %s (actual: %s). Ejecuta SnapRail update --install para instalarla\n")
 X(NO_RELEASE,
   "还没有发布的版本\n", "還沒有發布的版本\n", "No release yet\n", "まだリリースがありません\n",
   "아직 공개된 버전이 없습니다\n", "Aucune version publiée\n", "Noch keine Version veröffentlicht\n",
@@ -244,24 +244,24 @@ X(LATEST,
   "최신 버전입니다 (%s)\n", "%s est la dernière version\n", "%s ist die neueste Version\n",
   "%s es la última versión\n")
 X(NOT_RUNNING,
-  "sniplite 没有在运行\n", "sniplite 沒有在執行\n", "sniplite is not running\n",
-  "sniplite は起動していません\n", "sniplite가 실행 중이 아닙니다\n", "sniplite n'est pas lancé\n",
-  "sniplite läuft nicht\n", "sniplite no está en ejecución\n")
+  "SnapRail 没有在运行\n", "SnapRail 沒有在執行\n", "SnapRail is not running\n",
+  "SnapRail は起動していません\n", "SnapRail가 실행 중이 아닙니다\n", "SnapRail n'est pas lancé\n",
+  "SnapRail läuft nicht\n", "SnapRail no está en ejecución\n")
 X(NO_CONNECT,
-  "无法连接 sniplite 后台进程\n", "無法連線到 sniplite 背景處理程序\n",
-  "Cannot reach the sniplite background process\n", "sniplite のバックグラウンドプロセスに接続できません\n",
-  "sniplite 백그라운드 프로세스에 연결할 수 없습니다\n",
-  "Impossible de joindre le processus d'arrière-plan de sniplite\n",
-  "Der Hintergrundprozess von sniplite ist nicht erreichbar\n",
-  "No se puede conectar con el proceso en segundo plano de sniplite\n")
+  "无法连接 SnapRail 后台进程\n", "無法連線到 SnapRail 背景處理程序\n",
+  "Cannot reach the SnapRail background process\n", "SnapRail のバックグラウンドプロセスに接続できません\n",
+  "SnapRail 백그라운드 프로세스에 연결할 수 없습니다\n",
+  "Impossible de joindre le processus d'arrière-plan de SnapRail\n",
+  "Der Hintergrundprozess von SnapRail ist nicht erreichbar\n",
+  "No se puede conectar con el proceso en segundo plano de SnapRail\n")
 
 #elif defined(SETUP)
 
 X(FONT, "Microsoft YaHei UI", "Microsoft JhengHei UI", "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Segoe UI",
   "Segoe UI", "Segoe UI")
 X(S_CAPTION,
-  "安装 sniplite", "安裝 sniplite", "Install sniplite", "sniplite のインストール", "sniplite 설치",
-  "Installer sniplite", "sniplite installieren", "Instalar sniplite")
+  "安装 SnapRail", "安裝 SnapRail", "Install SnapRail", "SnapRail のインストール", "SnapRail 설치",
+  "Installer SnapRail", "SnapRail installieren", "Instalar SnapRail")
 X(S_SUB,
   "极度轻量的快速截图贴图工具", "極度輕量的快速截圖貼圖工具", "A tiny, fast screenshot and pin tool",
   "超軽量で高速なスクリーンショット＆ピン留めツール", "아주 가볍고 빠른 화면 캡처, 고정 도구",
@@ -284,10 +284,10 @@ X(S_OCR,
 X(S_INSTALL, "安装", "安裝", "Install", "インストール", "설치", "Installer", "Installieren", "Instalar")
 X(S_CANCEL, "取消", "取消", "Cancel", "キャンセル", "취소", "Annuler", "Abbrechen", "Cancelar")
 X(S_DONE_OWN,
-  "装好了，sniplite 已在后台运行。", "裝好了，sniplite 已在背景執行。",
-  "Done. sniplite is running in the background.", "完了しました。sniplite はバックグラウンドで実行中です。",
-  "설치 완료. sniplite가 백그라운드에서 실행 중입니다.", "C'est prêt. sniplite tourne en arrière-plan.",
-  "Fertig. sniplite läuft im Hintergrund.", "Listo. sniplite se ejecuta en segundo plano.")
+  "装好了，SnapRail 已在后台运行。", "裝好了，SnapRail 已在背景執行。",
+  "Done. SnapRail is running in the background.", "完了しました。SnapRail はバックグラウンドで実行中です。",
+  "설치 완료. SnapRail가 백그라운드에서 실행 중입니다.", "C'est prêt. SnapRail tourne en arrière-plan.",
+  "Fertig. SnapRail läuft im Hintergrund.", "Listo. SnapRail se ejecuta en segundo plano.")
 X(S_DONE,
   "装好了，按 F1 截图，按 F3 贴图。", "裝好了，按 F1 截圖，按 F3 貼圖。",
   "Done. Press F1 to capture, F3 to pin.", "完了しました。F1 でキャプチャ、F3 でピン留めできます。",
@@ -304,8 +304,8 @@ X(S_FAILED,
   "Error al instalar: no se pueden escribir los archivos del programa.")
 /* also the name of the Start menu shortcut (install.h) */
 X(UNINST_TITLE,
-  "卸载 sniplite", "解除安裝 sniplite", "Uninstall sniplite", "sniplite のアンインストール", "sniplite 제거",
-  "Désinstaller sniplite", "sniplite deinstallieren", "Desinstalar sniplite")
+  "卸载 SnapRail", "解除安裝 SnapRail", "Uninstall SnapRail", "SnapRail のアンインストール", "SnapRail 제거",
+  "Désinstaller SnapRail", "SnapRail deinstallieren", "Desinstalar SnapRail")
 
 #else
 
@@ -318,10 +318,10 @@ X(ERR_MISSING_VALUE,
   "%s 后面缺少参数值\n", "%s 後面缺少參數值\n", "%s needs a value\n", "%s に値がありません\n",
   "%s 뒤에 값이 없습니다\n", "%s : valeur manquante\n", "%s braucht einen Wert\n", "%s necesita un valor\n")
 X(ERR_UNKNOWN_ARG,
-  "不认识的参数：%s（用 sniplite help 查看用法）\n", "未知的參數：%s（用 sniplite help 查看用法）\n",
-  "Unknown option: %s (see sniplite help)\n", "不明なオプション：%s（使い方は sniplite help）\n",
-  "알 수 없는 옵션: %s (sniplite help 참고)\n", "Option inconnue : %s (voir sniplite help)\n",
-  "Unbekannte Option: %s (siehe sniplite help)\n", "Opción desconocida: %s (ver sniplite help)\n")
+  "不认识的参数：%s（用 SnapRail help 查看用法）\n", "未知的參數：%s（用 SnapRail help 查看用法）\n",
+  "Unknown option: %s (see SnapRail help)\n", "不明なオプション：%s（使い方は SnapRail help）\n",
+  "알 수 없는 옵션: %s (SnapRail help 참고)\n", "Option inconnue : %s (voir SnapRail help)\n",
+  "Unbekannte Option: %s (siehe SnapRail help)\n", "Opción desconocida: %s (ver SnapRail help)\n")
 X(ERR_BAD_HOTKEY,
   "无法识别的热键：%s（例：F1、Ctrl+Alt+A、Shift+F3、none）\n",
   "無法辨識的快速鍵：%s（例：F1、Ctrl+Alt+A、Shift+F3、none）\n",
@@ -352,9 +352,9 @@ X(ST_HK_OCR, "识别文字热键", "辨識文字快速鍵", "Read text key", "�
 X(ST_HK_OCRCOPY, "复制文字热键", "複製文字快速鍵", "Copy text key", "文字コピーキー", "복사 단축키", "Touche copie", "Kopiertaste",
   "Atajo copiar")
 X(ST_RUNNING,
-  "sniplite %s 正在后台运行（PID %lu）\n", "sniplite %s 正在背景執行（PID %lu）\n",
-  "sniplite %s is running (PID %lu)\n", "sniplite %s 実行中（PID %lu）\n", "sniplite %s 실행 중 (PID %lu)\n",
-  "sniplite %s est lancé (PID %lu)\n", "sniplite %s läuft (PID %lu)\n", "sniplite %s en ejecución (PID %lu)\n")
+  "SnapRail %s 正在后台运行（PID %lu）\n", "SnapRail %s 正在背景執行（PID %lu）\n",
+  "SnapRail %s is running (PID %lu)\n", "SnapRail %s 実行中（PID %lu）\n", "SnapRail %s 실행 중 (PID %lu)\n",
+  "SnapRail %s est lancé (PID %lu)\n", "SnapRail %s läuft (PID %lu)\n", "SnapRail %s en ejecución (PID %lu)\n")
 X(UNSET, "未设置", "未設定", "None", "未設定", "없음", "Aucun", "Nicht belegt", "Sin asignar")
 X(ST_HK_FAILED,
   "（注册失败：可能已被其他程序占用）", "（註冊失敗：可能已被其他程式佔用）",
@@ -390,8 +390,8 @@ X(TRAY_PIN,
   "\n贴图 %s", "\n貼圖 %s", "\nPin %s", "\nピン留め %s", "\n고정 %s", "\nÉpingler %s", "\nAnheften %s",
   "\nFijar %s")
 X(UPD_BALLOON_TITLE,
-  "sniplite 有新版本", "sniplite 有新版本", "sniplite update", "sniplite の新バージョン", "sniplite 새 버전",
-  "Mise à jour de sniplite", "sniplite-Update", "Actualización de sniplite")
+  "SnapRail 有新版本", "SnapRail 有新版本", "SnapRail update", "SnapRail の新バージョン", "SnapRail 새 버전",
+  "Mise à jour de SnapRail", "SnapRail-Update", "Actualización de SnapRail")
 X(UPD_BALLOON_TEXT,
   "%s 已发布，点这里更新。", "%s 已發布，點這裡更新。", "%s is out. Click to update.",
   "%s が公開されました。クリックで更新できます。", "%s 출시. 클릭하여 업데이트하세요.",
@@ -476,17 +476,17 @@ X(PIN_DONE,
   "已贴图 %d×%d\n", "已貼圖 %d×%d\n", "Pinned %d×%d\n", "%d×%d をピン留めしました\n", "%d×%d 고정됨\n",
   "Épinglé %d×%d\n", "%d×%d angeheftet\n", "Fijado %d×%d\n")
 X(QUIT_DONE,
-  "sniplite 已退出\n", "sniplite 已結束\n", "sniplite has quit\n", "sniplite を終了しました\n",
-  "sniplite 종료됨\n", "sniplite est fermé\n", "sniplite beendet\n", "sniplite se ha cerrado\n")
+  "SnapRail 已退出\n", "SnapRail 已結束\n", "SnapRail has quit\n", "SnapRail を終了しました\n",
+  "SnapRail 종료됨\n", "SnapRail est fermé\n", "SnapRail beendet\n", "SnapRail se ha cerrado\n")
 X(ERR_SETTINGS,
   "无法打开首选项\n", "無法開啟偏好設定\n", "Cannot open Settings\n", "設定を開けません\n",
   "설정을 열 수 없습니다\n", "Impossible d'ouvrir les préférences\n", "Einstellungen lassen sich nicht öffnen\n",
   "No se pueden abrir los ajustes\n")
 X(ERR_UNKNOWN_CMD,
-  "不认识的命令：%s（用 sniplite help 查看用法）\n", "未知的指令：%s（用 sniplite help 查看用法）\n",
-  "Unknown command: %s (see sniplite help)\n", "不明なコマンド：%s（使い方は sniplite help）\n",
-  "알 수 없는 명령: %s (sniplite help 참고)\n", "Commande inconnue : %s (voir sniplite help)\n",
-  "Unbekannter Befehl: %s (siehe sniplite help)\n", "Comando desconocido: %s (ver sniplite help)\n")
+  "不认识的命令：%s（用 SnapRail help 查看用法）\n", "未知的指令：%s（用 SnapRail help 查看用法）\n",
+  "Unknown command: %s (see SnapRail help)\n", "不明なコマンド：%s（使い方は SnapRail help）\n",
+  "알 수 없는 명령: %s (SnapRail help 참고)\n", "Commande inconnue : %s (voir SnapRail help)\n",
+  "Unbekannter Befehl: %s (siehe SnapRail help)\n", "Comando desconocido: %s (ver SnapRail help)\n")
 
 /* ---- tray menu ---- */
 X(M_CAPTURE, "截屏", "截圖", "Capture", "キャプチャ", "캡처", "Capturer", "Aufnehmen", "Capturar")
@@ -507,8 +507,8 @@ X(M_UPDATE,
   "检查更新", "檢查更新", "Check for updates", "更新を確認", "업데이트 확인", "Rechercher des mises à jour",
   "Nach Updates suchen", "Buscar actualizaciones")
 X(M_ABOUT,
-  "关于 sniplite", "關於 sniplite", "About sniplite", "sniplite について", "sniplite 정보",
-  "À propos de sniplite", "Über sniplite", "Acerca de sniplite")
+  "关于 SnapRail", "關於 SnapRail", "About SnapRail", "SnapRail について", "SnapRail 정보",
+  "À propos de SnapRail", "Über SnapRail", "Acerca de SnapRail")
 X(M_EXIT, "退出", "結束", "Quit", "終了", "종료", "Quitter", "Beenden", "Salir")
 X(TAGLINE,
   "轻量、快速的截图与贴图工具", "輕量、快速的截圖與貼圖工具", "A light, fast screenshot and pin tool",
@@ -532,13 +532,13 @@ X(HK_WARN_2,
   "\nÄndern lassen sie sich in den Einstellungen über das Tray-Symbol.",
   "\nCámbialos en los ajustes, desde el icono de la bandeja.")
 
-/* ---- preferences (settings.c, sniplite.rc) ---- */
+/* ---- preferences (settings.c, SnapRail.rc) ---- */
 X(SETTINGS_TITLE,
-  "sniplite 首选项", "sniplite 偏好設定", "sniplite Settings", "sniplite 設定", "sniplite 설정",
-  "Préférences de sniplite", "sniplite-Einstellungen", "Ajustes de sniplite")
+  "SnapRail 首选项", "SnapRail 偏好設定", "SnapRail Settings", "SnapRail 設定", "SnapRail 설정",
+  "Préférences de SnapRail", "SnapRail-Einstellungen", "Ajustes de SnapRail")
 X(SHORTCUTS_TITLE,
-  "sniplite 快捷键", "sniplite 快速鍵", "sniplite Shortcuts", "sniplite ショートカット", "sniplite 단축키",
-  "Raccourcis de sniplite", "sniplite-Tastenkürzel", "Atajos de sniplite")
+  "SnapRail 快捷键", "SnapRail 快速鍵", "SnapRail Shortcuts", "SnapRail ショートカット", "SnapRail 단축키",
+  "Raccourcis de SnapRail", "SnapRail-Tastenkürzel", "Atajos de SnapRail")
 /* the tabs, in the order of PG_* */
 X(TAB_GENERAL, "常规", "一般", "General", "全般", "일반", "Général", "Allgemein", "General")
 X(TAB_CAPTURE, "截屏", "截圖", "Capture", "キャプチャ", "캡처", "Capture", "Aufnahme", "Captura")
@@ -556,14 +556,14 @@ X(G_TRAY,
   "显示托盘图标", "顯示系統匣圖示", "Show the tray icon", "トレイアイコンを表示", "트레이 아이콘 표시",
   "Icône dans la zone de notification", "Tray-Symbol anzeigen", "Mostrar el icono de la bandeja")
 X(G_TRAY_HIDDEN,
-  "托盘图标已隐藏 打开首选项的方法：\n\t1- 再次运行sniplite.exe\n\t2- 贴图时 右键菜单打开首选项",
-  "系統匣圖示已隱藏 開啟偏好設定的方法：\n\t1- 再次執行sniplite.exe\n\t2- 貼圖時 右鍵選單開啟偏好設定",
-  "The tray icon is hidden. To open Settings:\n\t1- Start sniplite.exe again\n\t2- Right-click a pin and choose Settings",
-  "トレイアイコンを非表示にしました。設定を開く方法：\n\t1- sniplite.exe をもう一度起動する\n\t2- ピン留めを右クリックして設定を開く",
-  "트레이 아이콘을 숨겼습니다. 설정을 여는 방법:\n\t1- sniplite.exe를 다시 실행\n\t2- 고정 이미지를 마우스 오른쪽 버튼으로 클릭하고 설정 선택",
-  "L'icône est masquée. Pour ouvrir les préférences :\n\t1- Relancez sniplite.exe\n\t2- Clic droit sur une épingle, puis Préférences",
-  "Das Tray-Symbol ist ausgeblendet. So öffnen Sie die Einstellungen:\n\t1- sniplite.exe erneut starten\n\t2- Rechtsklick auf einen Pin, dann Einstellungen",
-  "El icono está oculto. Para abrir los ajustes:\n\t1- Vuelve a iniciar sniplite.exe\n\t2- Clic derecho en una imagen fijada y elige Ajustes")
+  "托盘图标已隐藏 打开首选项的方法：\n\t1- 再次运行SnapRail.exe\n\t2- 贴图时 右键菜单打开首选项",
+  "系統匣圖示已隱藏 開啟偏好設定的方法：\n\t1- 再次執行SnapRail.exe\n\t2- 貼圖時 右鍵選單開啟偏好設定",
+  "The tray icon is hidden. To open Settings:\n\t1- Start SnapRail.exe again\n\t2- Right-click a pin and choose Settings",
+  "トレイアイコンを非表示にしました。設定を開く方法：\n\t1- SnapRail.exe をもう一度起動する\n\t2- ピン留めを右クリックして設定を開く",
+  "트레이 아이콘을 숨겼습니다. 설정을 여는 방법:\n\t1- SnapRail.exe를 다시 실행\n\t2- 고정 이미지를 마우스 오른쪽 버튼으로 클릭하고 설정 선택",
+  "L'icône est masquée. Pour ouvrir les préférences :\n\t1- Relancez SnapRail.exe\n\t2- Clic droit sur une épingle, puis Préférences",
+  "Das Tray-Symbol ist ausgeblendet. So öffnen Sie die Einstellungen:\n\t1- SnapRail.exe erneut starten\n\t2- Rechtsklick auf einen Pin, dann Einstellungen",
+  "El icono está oculto. Para abrir los ajustes:\n\t1- Vuelve a iniciar SnapRail.exe\n\t2- Clic derecho en una imagen fijada y elige Ajustes")
 X(G_PIN_TOP,
   "贴图置顶", "貼圖置頂", "Keep pins on top", "ピンを常に手前に表示", "고정 이미지를 항상 위에",
   "Épingles toujours au premier plan", "Pins immer im Vordergrund", "Imágenes fijadas siempre visibles")
@@ -793,14 +793,14 @@ X(U_NET_FAILED,
   "確認に失敗。接続を確認してください。", "확인 실패. 네트워크를 확인하세요.", "Échec. Vérifiez le réseau.",
   "Fehlgeschlagen. Netzwerk prüfen.", "Error. Revisa la conexión.")
 X(U_CONFIRM,
-  "更新时 sniplite 会重新启动，屏幕上的贴图会关掉。\n要继续吗？",
-  "更新時 sniplite 會重新啟動，螢幕上的貼圖會關掉。\n要繼續嗎？",
-  "Updating restarts sniplite and closes the pins on screen.\nContinue?",
-  "更新すると sniplite が再起動し、画面上のピンは閉じられます。\n続けますか？",
-  "업데이트하면 sniplite가 다시 시작되고 화면의 고정 이미지가 닫힙니다.\n계속할까요?",
-  "La mise à jour relance sniplite et ferme les épingles à l'écran.\nContinuer ?",
-  "Das Update startet sniplite neu und schließt die Pins auf dem Bildschirm.\nFortfahren?",
-  "Al actualizar, sniplite se reinicia y se cierran las imágenes fijadas.\n¿Continuar?")
+  "更新时 SnapRail 会重新启动，屏幕上的贴图会关掉。\n要继续吗？",
+  "更新時 SnapRail 會重新啟動，螢幕上的貼圖會關掉。\n要繼續嗎？",
+  "Updating restarts SnapRail and closes the pins on screen.\nContinue?",
+  "更新すると SnapRail が再起動し、画面上のピンは閉じられます。\n続けますか？",
+  "업데이트하면 SnapRail가 다시 시작되고 화면의 고정 이미지가 닫힙니다.\n계속할까요?",
+  "La mise à jour relance SnapRail et ferme les épingles à l'écran.\nContinuer ?",
+  "Das Update startet SnapRail neu und schließt die Pins auf dem Bildschirm.\nFortfahren?",
+  "Al actualizar, SnapRail se reinicia y se cierran las imágenes fijadas.\n¿Continuar?")
 X(U_DOWNLOADING, "正在下载...", "正在下載...", "Downloading...", "ダウンロード中...", "다운로드 중...",
   "Téléchargement...", "Download läuft...", "Descargando...")
 X(U_DOWNLOAD_PCT,
@@ -840,30 +840,30 @@ X(AUTOSTART_DEL_FAILED,
 
 /* ---- uninstall (uninstall.c); the title is also the Start menu shortcut's name ---- */
 X(UNINST_TITLE,
-  "卸载 sniplite", "解除安裝 sniplite", "Uninstall sniplite", "sniplite のアンインストール", "sniplite 제거",
-  "Désinstaller sniplite", "sniplite deinstallieren", "Desinstalar sniplite")
+  "卸载 SnapRail", "解除安裝 SnapRail", "Uninstall SnapRail", "SnapRail のアンインストール", "SnapRail 제거",
+  "Désinstaller SnapRail", "SnapRail deinstallieren", "Desinstalar SnapRail")
 X(UNINST_CONFIRM,
-  "要卸载 sniplite 吗？\n程序、设置和快捷方式都会删除。", "要解除安裝 sniplite 嗎？\n程式、設定和捷徑都會刪除。",
-  "Uninstall sniplite?\nThe program, its settings and shortcuts will be removed.",
-  "sniplite をアンインストールしますか？\nプログラム、設定、ショートカットが削除されます。",
-  "sniplite를 제거할까요?\n프로그램, 설정, 바로 가기가 모두 삭제됩니다.",
-  "Désinstaller sniplite ?\nLe programme, ses réglages et ses raccourcis seront supprimés.",
-  "sniplite deinstallieren?\nProgramm, Einstellungen und Verknüpfungen werden entfernt.",
-  "¿Desinstalar sniplite?\nSe eliminarán el programa, sus ajustes y sus accesos directos.")
+  "要卸载 SnapRail 吗？\n程序、设置和快捷方式都会删除。", "要解除安裝 SnapRail 嗎？\n程式、設定和捷徑都會刪除。",
+  "Uninstall SnapRail?\nThe program, its settings and shortcuts will be removed.",
+  "SnapRail をアンインストールしますか？\nプログラム、設定、ショートカットが削除されます。",
+  "SnapRail를 제거할까요?\n프로그램, 설정, 바로 가기가 모두 삭제됩니다.",
+  "Désinstaller SnapRail ?\nLe programme, ses réglages et ses raccourcis seront supprimés.",
+  "SnapRail deinstallieren?\nProgramm, Einstellungen und Verknüpfungen werden entfernt.",
+  "¿Desinstalar SnapRail?\nSe eliminarán el programa, sus ajustes y sus accesos directos.")
 X(UNINST_DONE,
-  "sniplite 已卸载。", "sniplite 已解除安裝。", "sniplite was uninstalled.",
-  "sniplite をアンインストールしました。", "sniplite가 제거되었습니다.", "sniplite a été désinstallé.",
-  "sniplite wurde deinstalliert.", "sniplite se ha desinstalado.")
+  "SnapRail 已卸载。", "SnapRail 已解除安裝。", "SnapRail was uninstalled.",
+  "SnapRail をアンインストールしました。", "SnapRail가 제거되었습니다.", "SnapRail a été désinstallé.",
+  "SnapRail wurde deinstalliert.", "SnapRail se ha desinstalado.")
 
-/* ---- the comments at the top of sniplite.ini (config.c) ---- */
+/* ---- the comments at the top of SnapRail.ini (config.c) ---- */
 X(INI_1,
-  "; sniplite 设置（删除本文件即恢复默认）\r\n", "; sniplite 設定（刪除本檔案即還原預設值）\r\n",
-  "; sniplite settings (delete this file to reset them)\r\n",
-  "; sniplite の設定（このファイルを削除すると既定に戻ります）\r\n",
-  "; sniplite 설정 (이 파일을 지우면 기본값으로 돌아갑니다)\r\n",
-  "; Réglages de sniplite (supprimez ce fichier pour les réinitialiser)\r\n",
-  "; sniplite-Einstellungen (Datei löschen setzt sie zurück)\r\n",
-  "; Ajustes de sniplite (borra este archivo para restablecerlos)\r\n")
+  "; SnapRail 设置（删除本文件即恢复默认）\r\n", "; SnapRail 設定（刪除本檔案即還原預設值）\r\n",
+  "; SnapRail settings (delete this file to reset them)\r\n",
+  "; SnapRail の設定（このファイルを削除すると既定に戻ります）\r\n",
+  "; SnapRail 설정 (이 파일을 지우면 기본값으로 돌아갑니다)\r\n",
+  "; Réglages de SnapRail (supprimez ce fichier pour les réinitialiser)\r\n",
+  "; SnapRail-Einstellungen (Datei löschen setzt sie zurück)\r\n",
+  "; Ajustes de SnapRail (borra este archivo para restablecerlos)\r\n")
 X(INI_2,
   "; 热键写法：F1、Ctrl+Alt+A、Shift+PrtSc，none 表示不用\r\n",
   "; 快速鍵寫法：F1、Ctrl+Alt+A、Shift+PrtSc，none 表示不用\r\n",
@@ -1061,14 +1061,14 @@ X(O_STATE_OK, "文字识别模块：已安装（%d MB）", "文字辨識模組�
 X(Q_STATE_NONE, "二维码模块：未安装", "QR Code 模組：未安裝", "QR module: not installed", "QR モジュール: 未インストール", "QR 모듈: 설치되지 않음", "Module QR : non installé", "QR-Modul: nicht installiert", "Módulo QR: no instalado")
 X(Q_STATE_OK, "二维码模块：已安装（%d MB）", "QR Code 模組：已安裝（%d MB）", "QR module: installed (%d MB)", "QR モジュール: インストール済み (%d MB)", "QR 모듈: 설치됨 (%d MB)", "Module QR : installé (%d Mo)", "QR-Modul: installiert (%d MB)", "Módulo QR: instalado (%d MB)")
 X(Q_HINT,
-  "可选模块。从 sniplite 的 GitHub 发布页下载二维码助手和许可证。安装后可在截图编辑页用二维码按钮或 Ctrl+Q 识别选区。",
-  "選用模組。從 sniplite 的 GitHub 發布頁下載 QR Code 助手與授權條款。安裝後可在截圖編輯頁用 QR Code 按鈕或 Ctrl+Q 辨識選取範圍。",
-  "Optional module. Downloads the QR helper and its license from sniplite's GitHub releases. Once installed, use the QR button or Ctrl+Q in the capture editor.",
-  "オプションのモジュールです。sniplite の GitHub リリースから QR ヘルパーとライセンスを取得します。導入後、キャプチャ編集画面の QR ボタンまたは Ctrl+Q で選択範囲を認識できます。",
-  "선택 모듈입니다. sniplite GitHub 릴리스에서 QR 도우미와 라이선스를 다운로드합니다. 설치 후 캡처 편집 화면에서 QR 버튼 또는 Ctrl+Q로 선택 영역을 인식합니다.",
-  "Module facultatif. Télécharge l'assistant QR et sa licence depuis les versions GitHub de sniplite. Une fois installé, utilisez le bouton QR ou Ctrl+Q dans l’éditeur.",
-  "Optionales Modul. Lädt den QR-Helfer samt Lizenz aus den GitHub-Veröffentlichungen von sniplite. Danach erkennt die QR-Schaltfläche oder Ctrl+Q den ausgewählten Bereich.",
-  "Módulo opcional. Descarga el asistente QR y su licencia desde las versiones de sniplite en GitHub. Una vez instalado, usa el botón QR o Ctrl+Q en el editor.")
+  "可选模块。从 SnapRail 的 GitHub 发布页下载二维码助手和许可证。安装后可在截图编辑页用二维码按钮或 Ctrl+Q 识别选区。",
+  "選用模組。從 SnapRail 的 GitHub 發布頁下載 QR Code 助手與授權條款。安裝後可在截圖編輯頁用 QR Code 按鈕或 Ctrl+Q 辨識選取範圍。",
+  "Optional module. Downloads the QR helper and its license from SnapRail's GitHub releases. Once installed, use the QR button or Ctrl+Q in the capture editor.",
+  "オプションのモジュールです。SnapRail の GitHub リリースから QR ヘルパーとライセンスを取得します。導入後、キャプチャ編集画面の QR ボタンまたは Ctrl+Q で選択範囲を認識できます。",
+  "선택 모듈입니다. SnapRail GitHub 릴리스에서 QR 도우미와 라이선스를 다운로드합니다. 설치 후 캡처 편집 화면에서 QR 버튼 또는 Ctrl+Q로 선택 영역을 인식합니다.",
+  "Module facultatif. Télécharge l'assistant QR et sa licence depuis les versions GitHub de SnapRail. Une fois installé, utilisez le bouton QR ou Ctrl+Q dans l’éditeur.",
+  "Optionales Modul. Lädt den QR-Helfer samt Lizenz aus den GitHub-Veröffentlichungen von SnapRail. Danach erkennt die QR-Schaltfläche oder Ctrl+Q den ausgewählten Bereich.",
+  "Módulo opcional. Descarga el asistente QR y su licencia desde las versiones de SnapRail en GitHub. Una vez instalado, usa el botón QR o Ctrl+Q en el editor.")
 X(BACKEND_LABEL, "推理后端：", "推論後端：", "Inference backend:", "推論バックエンド:", "추론 백엔드:", "Backend d’inférence :", "Inference-Backend:", "Backend de inferencia:")
 X(BACKEND_AUTO, "自动", "自動", "Auto", "自動", "자동", "Auto", "Automatisch", "Automático")
 X(BACKEND_VULKAN, "Vulkan", "Vulkan", "Vulkan", "Vulkan", "Vulkan", "Vulkan", "Vulkan", "Vulkan")

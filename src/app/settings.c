@@ -1,6 +1,6 @@
 /* Preferences window: nine tabs; changes apply immediately.
  *
- * Every change is written to sniplite.ini and the background process is told to
+ * Every change is written to SnapRail.ini and the background process is told to
  * reload it (`_reload`), which also reports whether each hotkey could be
  * registered (shown as a green check or red cross). While a hotkey field is
  * recording, the background process releases its hotkeys (`_hotkeys off`) so the
@@ -40,7 +40,7 @@ typedef HRESULT(WINAPI *PFN_DrawThemeParentBackground)(HWND, HDC, const RECT *);
 #define WM_APP_SHOW_PAGE (WM_APP + 24)    /* wParam = page, lParam = begin its download; from a second `--settings <page>` */
 #define WM_APP_OCR_PROGRESS (WM_APP + 25) /* wParam = percent */
 #define WM_APP_OCR_DONE (WM_APP + 26)     /* wParam = OCR_GET_... */
-#define WM_APP_SAVE_FAILED (WM_APP + 31)  /* sniplite.ini could not be written */
+#define WM_APP_SAVE_FAILED (WM_APP + 31)  /* SnapRail.ini could not be written */
 #define WM_APP_QR_PROGRESS (WM_APP + 27) /* wParam = percent */
 #define WM_APP_QR_DONE (WM_APP + 28)     /* wParam = QR_GET_... */
 #define WM_APP_FORMULA_PROGRESS (WM_APP + 29) /* wParam = percent */
@@ -114,7 +114,7 @@ static bool startup_link(WCHAR *path)
 {
     if (!S.folder || FAILED(S.folder(NULL, CSIDL_STARTUP, NULL, 0, path)))
         return false;
-    lstrcatW(path, L"\\sniplite.lnk");
+    lstrcatW(path, L"\\SnapRail.lnk");
     return true;
 }
 
@@ -1656,10 +1656,10 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         backend_fill(S.page[PG_FORMULA], IDC_F_BACKEND, S.cfg.formula_backend);
         CheckDlgButton(c, IDC_ALSO_SAVE, S.cfg.also_save ? BST_CHECKED : BST_UNCHECKED);
         SetDlgItemTextW(S.page[PG_ABOUT], IDC_VERSION,
-                        S.portable ? L"SnapRail " SNIPLITE_VERSION L" portable" : L"SnapRail " SNIPLITE_VERSION);
+                        S.portable ? L"SnapRail " SNAPRAIL_VERSION L" portable" : L"SnapRail " SNAPRAIL_VERSION);
         SetDlgItemTextW(S.page[PG_ABOUT], IDC_PROJECT, UPDATE_HOST UPDATE_REPO); /* the link is its own text */
         HWND u = S.page[PG_UPDATE];
-        wsprintfW(t, T(U_VERSION), SNIPLITE_VERSION);
+        wsprintfW(t, T(U_VERSION), SNAPRAIL_VERSION);
         SetDlgItemTextW(u, IDC_U_VERSION, t);
         CheckDlgButton(u, IDC_U_AUTO, S.cfg.auto_update && !S.portable ? BST_CHECKED : BST_UNCHECKED);
         ShowWindow(GetDlgItem(u, IDC_U_INSTALL), SW_HIDE);
@@ -1824,7 +1824,7 @@ static void helper_init(HINSTANCE inst)
     wc.lpfnWndProc = hk_proc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(NULL, IDC_HAND);
-    wc.lpszClassName = L"sniplite.hotkey";
+    wc.lpszClassName = L"SnapRail.hotkey";
     RegisterClassW(&wc);
     for (int id = 1; id < HK_COUNT; id++)
         S.state[id] = 2;
@@ -1857,7 +1857,7 @@ int settings_main(HINSTANCE inst, const WCHAR *page)
     } while (S.reopen);
     if (S.busy && !S.installing && S.setup[0]) /* closed right after a download */
         DeleteFileW(S.setup);
-    if (g_relaunch) { /* show the new version: ask the new sniplite to open this page */
+    if (g_relaunch) { /* show the new version: ask the new SnapRail to open this page */
         HWND d = NULL;
         for (int i = 0; i < 50 && !(d = ipc_find()); i++)
             Sleep(100);

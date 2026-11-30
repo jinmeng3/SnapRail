@@ -155,7 +155,7 @@ wstring TeXParser::getDollarGroup(wchar_t openclose) {
   return _latex.substr(spos, _pos - spos);
 }
 
-// sniplite: preserve errors for incomplete groups and missing command arguments.
+// SnapRail: preserve errors for incomplete groups and missing command arguments.
 wstring TeXParser::getGroup(wchar_t open, wchar_t close) {
   if (_pos == _len) return L"";
 

@@ -78,7 +78,7 @@ static bool http_get(Http *h, const WCHAR *host, const WCHAR *path, const WCHAR 
 {
     memset(h, 0, sizeof *h);
     *status = 0;
-    const WCHAR *ua = L"SnapRail/" SNIPLITE_VERSION;
+    const WCHAR *ua = L"SnapRail/" SNAPRAIL_VERSION;
     h->s = WH.open(ua, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!h->s) /* before Windows 8.1 */
         h->s = WH.open(ua, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -162,7 +162,7 @@ void update_check(UpdateResult *r)
                     memcpy(r->tag, t, (size_t)n * sizeof(WCHAR));
                     r->tag[n] = 0;
                     if (n > 0)
-                        r->state = version_cmp(r->tag, SNIPLITE_VERSION) > 0 ? UPD_NEWER : UPD_LATEST;
+                        r->state = version_cmp(r->tag, SNAPRAIL_VERSION) > 0 ? UPD_NEWER : UPD_LATEST;
                 } else {
                     r->state = UPD_NONE; /* sent to /releases: nothing published yet */
                 }

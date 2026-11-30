@@ -30,7 +30,7 @@
 #include "core/env_gate.h"
 #include "conv2d_runtime.h"
 
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
 #include "inference_kernels.h"
 #endif
 
@@ -50,10 +50,10 @@ namespace core_cpu {
 // ggml_backend_tensor_get() before CPU conversion.
 
 static inline void fp16_to_fp32_cpu(const ggml_fp16_t * src, float * dst, int64_t n) {
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
     static const bool f16c = __builtin_cpu_supports("avx") && __builtin_cpu_supports("f16c");
     if (f16c) {
-        sniplite_fp16_to_fp32_f16c(src, dst, static_cast<size_t>(n));
+        SnapRail_fp16_to_fp32_f16c(src, dst, static_cast<size_t>(n));
         return;
     }
 #endif
@@ -322,23 +322,23 @@ static inline void layernorm_cpu(const float * in, float * out, int D, const ggm
 // ---------------------------------------------------------------------------
 // Convention: out[o] = sum_i(w[o*in_dim+i] * in[i]) + b[o]
 
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
 static inline void matvec_cpu_asm(const float * in, const float * w, float * out, int n,
                                   size_t row_stride, int rows) {
 #if defined(__AVX2__) && defined(__FMA__)
     if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) {
-        if (g_dot_wide) sniplite_matvec_wide_fma(in, w, out, n, row_stride, rows);
-        else sniplite_matvec_fma(in, w, out, n, row_stride, rows);
+        if (g_dot_wide) SnapRail_matvec_wide_fma(in, w, out, n, row_stride, rows);
+        else SnapRail_matvec_fma(in, w, out, n, row_stride, rows);
         return;
     }
 #endif
-    sniplite_matvec_sse2(in, w, out, n, row_stride, rows);
+    SnapRail_matvec_sse2(in, w, out, n, row_stride, rows);
 }
 #endif
 
 static inline void linear_cpu(const float * in, float * out, int in_dim, int out_dim, const float * w,
                               const float * b) {
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
     matvec_cpu_asm(in, w, out, in_dim, (size_t)in_dim, out_dim);
     for (int o = 0; o < out_dim; o++) out[o] += b ? b[o] : 0.0f;
 #else
@@ -512,7 +512,7 @@ static inline void conv2d_depthwise_cpu(const float * in, float * out, const flo
     const int out_H = (H + 2 * pad - kh) / stride + 1;
     const int out_W = (W + 2 * pad - kw) / stride + 1;
     if (out_H <= 0 || out_W <= 0) return;
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
     if ((kh == 3 || kh == 5) && kw == kh && (stride == 1 || stride == 2) && pad >= 0) {
         // Full horizontal windows use SIMD even on top/bottom padding rows.
         // Skip absent rows and zero taps without changing the ky/kx order.
@@ -532,15 +532,15 @@ static inline void conv2d_depthwise_cpu(const float * in, float * out, const flo
                 int ox = 0;
                 while (ox < out_W) {
                     if (vector_rows && ox == left) {
-                        const SnipliteDepthwiseRow row{src + (size_t)(iy + first_ky) * W + ox * stride - pad,
+                        const SnapRailDepthwiseRow row{src + (size_t)(iy + first_ky) * W + ox * stride - pad,
                             dst + (size_t)oy * out_W + ox, wc + first_ky * kw,
                             (size_t)W, right - left, stride, bv, last_ky - first_ky};
 #if defined(__AVX2__) && defined(__FMA__)
-                        if (kh == 3) sniplite_depthwise3_fma(&row);
-                        else sniplite_depthwise5_fma(&row);
+                        if (kh == 3) SnapRail_depthwise3_fma(&row);
+                        else SnapRail_depthwise5_fma(&row);
 #else
-                        if (kh == 3) sniplite_depthwise3_sse2(&row);
-                        else sniplite_depthwise5_sse2(&row);
+                        if (kh == 3) SnapRail_depthwise3_sse2(&row);
+                        else SnapRail_depthwise5_sse2(&row);
 #endif
                         ox = right;
                     } else {
@@ -666,7 +666,7 @@ static inline void conv2d_mk_block(const float * wp, const float * xp, int K, fl
     vst1q_f32(acc + 12, c3);
 }
 constexpr int CONV2D_MK_OCB = 4;
-#elif defined(__AVX2__) && defined(__FMA__) && !defined(SNIPLITE_INFERENCE_ASM)
+#elif defined(__AVX2__) && defined(__FMA__) && !defined(SNAPRAIL_INFERENCE_ASM)
 static inline void conv2d_mk_block8(const float * wp, const float * xp, int K, float * acc) {
     __m256 c0 = _mm256_setzero_ps(), c1 = _mm256_setzero_ps();
     __m256 c2 = _mm256_setzero_ps(), c3 = _mm256_setzero_ps();
@@ -732,7 +732,7 @@ static inline void conv2d_im2col_cpu(const float * in, float * out, const float 
     // Legacy callers and oversized packs retain their original local storage.
     std::vector<float> local_wpack;
     const float * wpack = nullptr;
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
     // GCC's AVX2 check includes OS support for YMM state. Choose before packing.
     const bool avx2_fma = micro_kernel && __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
     const int ocb = avx2_fma ? 8 : CONV2D_MK_OCB;
@@ -742,7 +742,7 @@ static inline void conv2d_im2col_cpu(const float * in, float * out, const float 
     const int n_blk = micro_kernel && K > 0 ? ch_per_group_out / ocb : 0;
     if (n_blk > 0 && runtime) {
         wpack = runtime->packed_weights({weight, in_ch, out_ch, kh, kw, groups, ocb,
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
                                          avx2_fma ? 2 : 1
 #else
                                          1
@@ -823,16 +823,16 @@ static inline void conv2d_im2col_cpu(const float * in, float * out, const float 
                     const size_t oc = (size_t)oc_off + blk * ocb;
                     const float * b = bias ? bias + oc : nullptr;
                     float * dst = out + oc * n_pos + p0;
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
                     if (avx2_fma) {
                         float acc[8 * 8];
                         int pb = 0;
                         for (; pb + 1 < n_pb; pb += 2) {
-                            sniplite_conv2d_mk_block8_pair(wp, xpack + (size_t)pb * 4 * K, K, acc);
+                            SnapRail_conv2d_mk_block8_pair(wp, xpack + (size_t)pb * 4 * K, K, acc);
                             conv2d_store_mk_block<8, 8>(acc, b, dst + pb * 4, n_pos);
                         }
                         if (pb < n_pb) {
-                            sniplite_conv2d_mk_block8(wp, xpack + (size_t)pb * 4 * K, K, acc);
+                            SnapRail_conv2d_mk_block8(wp, xpack + (size_t)pb * 4 * K, K, acc);
                             conv2d_store_mk_block<8, 4>(acc, b, dst + pb * 4, n_pos);
                         }
                     } else
@@ -840,7 +840,7 @@ static inline void conv2d_im2col_cpu(const float * in, float * out, const float 
                     for (int pb = 0; pb < n_pb; pb++) {
                         const float * xp = xpack + (size_t)pb * 4 * K;
                         float acc[4 * CONV2D_MK_OCB];
-#if !defined(__aarch64__) && defined(__AVX2__) && defined(__FMA__) && !defined(SNIPLITE_INFERENCE_ASM)
+#if !defined(__aarch64__) && defined(__AVX2__) && defined(__FMA__) && !defined(SNAPRAIL_INFERENCE_ASM)
                         conv2d_mk_block8(wp, xp, K, acc);
 #else
                         conv2d_mk_block(wp, xp, K, acc);
@@ -1142,11 +1142,11 @@ static inline void mha_1q_cpu(const float * q, const float * k, const float * v,
         int off = h * hd;
         // Q·K scores (SIMD via dot_product)
         float maxs = -1e30f;
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
         matvec_cpu_asm(q + off, k + off, scores, hd, (size_t)D, n_kv);
 #endif
         for (int ki = 0; ki < n_kv; ki++) {
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
             scores[ki] *= scale;
 #else
             scores[ki] = dot_product(q + off, k + ki * D + off, hd) * scale;
@@ -1163,11 +1163,11 @@ static inline void mha_1q_cpu(const float * q, const float * k, const float * v,
         for (int ki = 0; ki < n_kv; ki++) scores[ki] *= inv_sum;
         // Weighted V accumulation: out[off:off+hd] = sum(scores[ki] * V[ki][off:off+hd])
         float * dst = out + off;
-#ifdef SNIPLITE_INFERENCE_ASM
+#ifdef SNAPRAIL_INFERENCE_ASM
 #if defined(__AVX2__) && defined(__FMA__)
-        sniplite_weighted_v_fma(scores, v + off, dst, n_kv, (size_t)D, hd);
+        SnapRail_weighted_v_fma(scores, v + off, dst, n_kv, (size_t)D, hd);
 #else
-        sniplite_weighted_v_sse2(scores, v + off, dst, n_kv, (size_t)D, hd);
+        SnapRail_weighted_v_sse2(scores, v + off, dst, n_kv, (size_t)D, hd);
 #endif
 #else
         for (int ki = 0; ki < n_kv; ki++) {
