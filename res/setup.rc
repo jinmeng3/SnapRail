@@ -18,6 +18,24 @@ IDR_TRANSLATE_LICENSE RCDATA "LICENSE-Translation.txt"
 IDR_TRANSLATE_AVX2_ENGINE RCDATA "SnapRail_translate_avx2.dll"
 IDR_TRANSLATE_VULKAN_ENGINE RCDATA "SnapRail_translate_vulkan.dll"
 IDR_TRANSLATE_MODEL RCDATA "opus-mt-en-zh-q8_0.gguf"
+#ifdef SETUP_FORMULA_RESOURCES
+IDR_FORMULA_ENGINE RCDATA "setup_formula_engine.dll"
+IDR_FORMULA_ENGINE_LICENSE RCDATA "setup_formula_engine_license.txt"
+IDR_FORMULA_MODEL RCDATA "setup_formula_model.gguf"
+IDR_FORMULA_CRISPEMBED RCDATA "setup_crispembed.dll"
+IDR_FORMULA_GGML RCDATA "setup_ggml.dll"
+IDR_FORMULA_GGML_BASE RCDATA "setup_ggml_base.dll"
+IDR_FORMULA_GGML_CPU RCDATA "setup_ggml_cpu.dll"
+IDR_FORMULA_VCRUNTIME140 RCDATA "setup_vcruntime140.dll"
+IDR_FORMULA_VCRUNTIME140_1 RCDATA "setup_vcruntime140_1.dll"
+IDR_FORMULA_MSVCP140_1 RCDATA "setup_msvcp140_1.dll"
+IDR_FORMULA_MSVCP140 RCDATA "setup_msvcp140.dll"
+IDR_FORMULA_APACHE_LICENSE RCDATA "setup_apache-2.0.txt"
+IDR_FORMULA_CRISPEMBED_LICENSE RCDATA "setup_crispembed_license.txt"
+IDR_FORMULA_NOTICE_MARKER RCDATA "setup_notice.marker"
+IDR_FORMULA_NOTICE_SHEENBIDI RCDATA "setup_notice.sheenbidi"
+IDR_FORMULA_NOTICE_TELEOCR RCDATA "setup_notice.teleocr"
+#endif
 /* Places and sizes only: the texts come from src/lang_text.h and the font is replaced
  * by the one of the language in use (src/app/lang.c). */
 IDD_SETUP DIALOGEX 0, 0, 236, 127
@@ -38,8 +56,8 @@ BEGIN
 END
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,5,1,9
-PRODUCTVERSION 1,5,1,9
+FILEVERSION 1,5,1,10
+PRODUCTVERSION 1,5,1,10
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -48,9 +66,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "SnapRail setup"
-      VALUE "FileVersion", "1.5.1.9"
+      VALUE "FileVersion", "1.5.1.10"
       VALUE "ProductName", "SnapRail"
-      VALUE "ProductVersion", "1.5.1.9"
+      VALUE "ProductVersion", "1.5.1.10"
       VALUE "OriginalFilename", "SnapRail_setup_amd64.exe"
       VALUE "LegalCopyright", "MIT License"
     END

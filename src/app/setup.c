@@ -193,7 +193,26 @@ static const struct {
               {IDR_TRANSLATE_AVX2_ENGINE, L"translation\\cpu-avx2\\SnapRail_translate.dll"},
               {IDR_TRANSLATE_VULKAN_ENGINE, L"translation\\vulkan\\SnapRail_translate.dll"},
               {IDR_TRANSLATE_LICENSE, L"translation\\LICENSE-Translation.txt"},
-              {IDR_TRANSLATE_MODEL, L"translation\\opus-mt-en-zh-q8_0.gguf"}};
+              {IDR_TRANSLATE_MODEL, L"translation\\opus-mt-en-zh-q8_0.gguf"}
+#ifdef SETUP_FORMULA_RESOURCES
+              , {IDR_FORMULA_ENGINE, L"formula\\SnapRail_formula.dll"}
+              , {IDR_FORMULA_ENGINE_LICENSE, L"formula\\LICENSE-FormulaEngine.txt"}
+              , {IDR_FORMULA_MODEL, L"formula\\texo-distill-q8_0.gguf"}
+              , {IDR_FORMULA_CRISPEMBED, L"shared-runtime\\cpu-generic\\crispembed.dll"}
+              , {IDR_FORMULA_GGML, L"shared-runtime\\cpu-generic\\ggml.dll"}
+              , {IDR_FORMULA_GGML_BASE, L"shared-runtime\\cpu-generic\\ggml-base.dll"}
+              , {IDR_FORMULA_GGML_CPU, L"shared-runtime\\cpu-generic\\ggml-cpu.dll"}
+              , {IDR_FORMULA_VCRUNTIME140, L"shared-runtime\\cpu-generic\\vcruntime140.dll"}
+              , {IDR_FORMULA_VCRUNTIME140_1, L"shared-runtime\\cpu-generic\\vcruntime140_1.dll"}
+              , {IDR_FORMULA_MSVCP140_1, L"shared-runtime\\cpu-generic\\msvcp140_1.dll"}
+              , {IDR_FORMULA_MSVCP140, L"shared-runtime\\cpu-generic\\msvcp140.dll"}
+              , {IDR_FORMULA_APACHE_LICENSE, L"shared-runtime\\cpu-generic\\Apache-2.0.txt"}
+              , {IDR_FORMULA_CRISPEMBED_LICENSE, L"shared-runtime\\cpu-generic\\LICENSE"}
+              , {IDR_FORMULA_NOTICE_MARKER, L"shared-runtime\\cpu-generic\\NOTICE.marker"}
+              , {IDR_FORMULA_NOTICE_SHEENBIDI, L"shared-runtime\\cpu-generic\\NOTICE.sheenbidi"}
+              , {IDR_FORMULA_NOTICE_TELEOCR, L"shared-runtime\\cpu-generic\\NOTICE.teleocr"}
+#endif
+};
 static bool g_had[COUNTOF(kFiles)]; /* the file existed and was moved to *.old by swap() */
 
 static bool paths(int i, WCHAR *path, WCHAR *tmp, WCHAR *old)
@@ -313,6 +332,15 @@ static bool install(int autostart, bool ocr, bool portable_update)
     if (!join(translation_dir, I.dir, L"translation\\vulkan")) return false;
     e = SHCreateDirectoryExW(NULL, translation_dir, NULL);
     if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return false;
+#ifdef SETUP_FORMULA_RESOURCES
+    WCHAR component_dir[MAX_PATH];
+    if (!join(component_dir, I.dir, L"formula")) return false;
+    e = SHCreateDirectoryExW(NULL, component_dir, NULL);
+    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return false;
+    if (!join(component_dir, I.dir, L"shared-runtime\\cpu-generic")) return false;
+    e = SHCreateDirectoryExW(NULL, component_dir, NULL);
+    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return false;
+#endif
     int count = (int)COUNTOF(kFiles);
     bool update_file[COUNTOF(kFiles)], swapped[COUNTOF(kFiles)] = {0};
     for (int i = 0; i < count; i++) {

@@ -44,14 +44,14 @@ SnapRail fork 自 [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite
 
 | 文件 | 内容 |
 | --- | --- |
-| `SnapRail_setup_amd64.exe` | Windows 安装版 |
+| `SnapRail_setup_amd64.exe` | Windows 安装版，预装二维码和 FormulaNet 通用 CPU 后端 |
 | `SnapRail_<version>_portable_QR_x64.zip` | 二维码专用便携版 |
 | `SnapRail_<version>_portable_OCR_Translation_FormulaNet_CPU_x64.zip` | 通用 CPU 便携版，包含 OCR、英译中和公式识别 |
 | `SnapRail_<version>_portable_OCR_Translation_FormulaNet_AVX2_x64.zip` | AVX2 便携版，包含 OCR、英译中和公式识别 |
 | `SnapRail_<version>_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip` | Vulkan 便携版，包含 OCR、英译中和公式识别 |
 | `SnapRail_ocr.zip` | 可单独安装的 OCR 模块 |
 
-便携版解压后运行 `SnapRail.exe`。QR 专用包内含命令行程序 `SnapRail-cli.com`。OCR 与公式模块可在首选项安装或删除；公式模块也支持从本机模型和运行库文件安装。全部便携版都包含 MicroTeX 公式预览。
+便携版解压后运行 `SnapRail.exe`。QR 专用包内含命令行程序 `SnapRail-cli.com`。Windows 安装版预装二维码与 FormulaNet 通用 CPU 后端；OCR 模块可在首选项安装或删除，公式模块可删除，也可从本机模型和运行库重新安装。全部便携版都包含 MicroTeX 公式预览。
 
 ## 快捷键
 
@@ -93,7 +93,7 @@ QR 使用同一张测试码；OCR 使用 1000×260 RGB 单行文本；FormulaNet
 - Windows 10 或 Windows 11，x64。
 - 截图和标注无需额外运行库。
 - AVX2 与 Vulkan 加速取决于处理器、显卡和驱动；通用 CPU 后端可用作回退。
-- 单独运行公式模块时需要 Microsoft Visual C++ x64 运行库。
+- 安装版和 FormulaNet 便携包包含 FormulaNet 所需模型与 Microsoft Visual C++ x64 运行库。
 
 ## 从源码构建
 

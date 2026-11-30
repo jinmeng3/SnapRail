@@ -35,7 +35,7 @@
 
 ## 下载
 
-到 [Releases](https://github.com/jinmeng3/SnapRail/releases/latest) 下载最新版。Release 提供 Windows 安装版、二维码专用便携版、包含 OCR、翻译和 FormulaNet 的 CPU／AVX2／Vulkan 三种便携版，以及单独的 OCR 模块 ZIP。全部便携版均内建 MicroTeX 原生公式预览。
+到 [Releases](https://github.com/jinmeng3/SnapRail/releases/latest) 下载最新版。Release 提供预装二维码与 FormulaNet 通用 CPU 后端的 Windows 安装版、二维码专用便携版、包含 OCR、翻译和 FormulaNet 的 CPU／AVX2／Vulkan 三种便携版，以及单独的 OCR 模块 ZIP。全部便携版均内建 MicroTeX 原生公式预览。
 
 > [!TIP]
 > 图标在任务栏右下角，没看到的话点一下那里的小箭头。想让它一直显示，在 Windows 设置里搜索“其他系统托盘图标”，把 SnapRail 打开。

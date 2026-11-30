@@ -62,6 +62,7 @@ call package-qr-ocr-vulkan.bat || exit /b 1
 call package-qr-ocr-formula.bat || exit /b 1
 call package-qr-ocr-formula-avx2.bat || exit /b 1
 call package-qr-ocr-formula-vulkan.bat || exit /b 1
+call package-installer.bat || exit /b 1
 rem Keep published files untouched until every package has been created successfully.
 rem Remove legacy single-file portable executables after all new packages succeed.
 set "SETUP_TMP=%D%\SnapRail_setup_amd64.exe.tmp"

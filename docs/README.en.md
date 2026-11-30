@@ -49,20 +49,20 @@ QR used the same test code; OCR used a 1000×260 RGB image with one text line; F
 
 ## Download
 
-Download the current files from [GitHub Releases](https://github.com/jinmeng3/SnapRail/releases): the Windows installer, a QR-only portable package, OCR + Translation + FormulaNet portable packages for CPU, AVX2, and Vulkan, and the standalone OCR module ZIP.
+Download the current files from [GitHub Releases](https://github.com/jinmeng3/SnapRail/releases): the Windows installer with QR and the FormulaNet generic CPU backend, a QR-only portable package, OCR + Translation + FormulaNet portable packages for CPU, AVX2, and Vulkan, and the standalone OCR module ZIP.
 
 Extract the ZIP and run `SnapRail.exe`. The `SnapRail-cli.com` companion provides command-line features; it is included in the QR ZIPs and is a separate download for single-file portable builds. Keep it beside the app. Portable builds can download or remove OCR from the OCR tab in Preferences. After checking for updates in the Update tab, portable builds can download and replace existing program files locally; optional OCR and formula model folders are preserved. The QR helper can also be installed or removed from the QR tab. Portable builds can enable “Start with Windows” in Preferences. The shortcut points to the current program location, so do not move or rename its directory afterward. If you move it, turn the option off and on again to update the shortcut.
 
 If the app is running as administrator, run the CLI as administrator too; a standard-integrity CLI cannot send commands to the elevated app.
 
-The CrispEmbed formula module can be installed from the local model and runtime files or removed from the Formula tab in Preferences.
+The FormulaNet CPU backend is installed by the Windows installer. It can be removed or reinstalled from the Formula tab in Preferences using local model and runtime files.
 
 ## System requirements
 
 - Windows 10 or Windows 11, x64
 - No additional runtime is required for screenshots and annotations.
 - OCR requires the included or separately installed OCR module.
-- Formula recognition requires the Texo-Distill GGUF model, CrispEmbed runtime, and the Microsoft Visual C++ x64 runtime.
+- The installer and FormulaNet portable packages include the model and required Microsoft Visual C++ x64 runtime.
 
 ## Default shortcuts
 
