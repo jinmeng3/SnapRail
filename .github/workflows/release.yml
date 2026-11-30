@@ -65,6 +65,10 @@ jobs:
           Copy-Item assets/PP-OCRv6_tiny_det-f16.gguf, assets/PP-OCRv6_tiny_rec-f16.gguf $inputs
           $archive = Join-Path $env:RUNNER_TEMP 'crispembed-v0.17.19-vulkan.zip'
           Invoke-WebRequest -Uri 'https://github.com/CrispStrobe/CrispEmbed/releases/download/v0.17.19/crispembed-windows-x86_64-vulkan.zip' -OutFile $archive
+          $archiveHash = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($archiveHash -ne '4e79870ea7d3f97da9598d6c1104da40e01bf6dd4864664598cf3d7a98705daa') {
+            throw "CrispEmbed Vulkan archive SHA-256 mismatch: $archiveHash"
+          }
           Expand-Archive -Path $archive -DestinationPath $runtime -Force
           $required = @('crispembed.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-vulkan.dll', 'Apache-2.0.txt', 'LICENSE', 'NOTICE.marker', 'NOTICE.sheenbidi', 'NOTICE.teleocr')
           foreach ($file in $required) {

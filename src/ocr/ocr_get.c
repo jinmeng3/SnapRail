@@ -1,15 +1,14 @@
-/* The optional text OCR module: CrispEmbed's PP-OCRv6 GGUF models and GGML runtime.
- * The release ZIP is built by package-all.bat. Upstream models/DLLs have pinned SHA-256;
- * the fixed native engine and its license must match this executable's resources. */
+/* Models and embedded engine binaries are pinned; packaged runtime DLLs vary by toolchain.
+ * Their paths and ZIP CRCs are checked, and the release workflow pins CrispEmbed's archive. */
 #include "ocr.h"
 #include "update.h"
 #include "formula.h"
 #include "resource.h"
 
-/* The published OCR zip. Its size is used for download progress. */
+/* Bound the downloaded archive and every expanded member, independent of compression ratio. */
+#define MODULE_MAX_BYTES (64u * 1024 * 1024)
 #define MODULE_TAG UPDATE_REPO L"/releases/download/v" SNAPRAIL_VERSION L"/"
 #define MODULE_PATH MODULE_TAG L"SnapRail_ocr.zip"
-#define MODULE_BYTES 10859417u
 #define QR_MODULE_PATH UPDATE_REPO L"/releases/download/v" SNAPRAIL_VERSION L"/SnapRail_" SNAPRAIL_VERSION L"_portable_QR_x64.zip"
 #define QR_ARCHIVE_LIMIT (8u * 1024u * 1024u)
 #define QR_HELPER_SIZE 3248056u
@@ -33,46 +32,40 @@ static const Part kParts[] = {
       0xff,0x4f,0x7b,0x7c,0xcb,0x61,0xa4,0x0a,0xd4,0xc7,0x11,0xbe,0x01,0x8b,0xeb,0x59}},
     {L"SnapRail_ocr.dll", 0, {0}, IDR_OCR_ENGINE},
     {L"LICENSE-OCREngine.txt", 0, {0}, IDR_OCR_ENGINE_LICENSE},
-    {L"shared-runtime\\cpu-generic\\crispembed.dll", 7956992,
-     {0x35,0x74,0x39,0xa1,0xf4,0x3b,0x1c,0x97,0x16,0x62,0x48,0xc7,0x59,0x09,0x11,0x3c,
-      0xed,0x59,0x79,0x0d,0x2a,0xae,0xe0,0xbc,0x0a,0xd8,0x0f,0x83,0x1b,0x13,0xdc,0x44}},
-    {L"shared-runtime\\cpu-generic\\ggml.dll", 2817022,
-     {0x75,0x70,0xf8,0x71,0x90,0x26,0x7a,0xc1,0x99,0x45,0x51,0xb3,0xa7,0x43,0x84,0x83,
-      0x2c,0x54,0xf5,0x92,0xeb,0xf0,0x5d,0x63,0x28,0xfa,0x30,0x87,0xd1,0x2b,0x2c,0x3c}},
-    {L"shared-runtime\\cpu-generic\\ggml-base.dll", 1416801,
-     {0xf7,0xe0,0xeb,0x2d,0x64,0x52,0xa4,0xab,0x7f,0x22,0x37,0x96,0xfe,0x1d,0xe9,0x8b,
-      0x1b,0x05,0x7e,0x20,0xe6,0xfc,0x38,0x24,0x56,0x82,0x2b,0xa9,0x4c,0xfc,0x94,0xd7}},
-    {L"shared-runtime\\cpu-generic\\ggml-cpu.dll", 1468953,
-     {0x21,0xaf,0x84,0x8b,0x66,0xef,0x91,0x35,0xb3,0x17,0x10,0x6d,0x28,0x56,0xc2,0x8c,
-      0x9b,0x65,0x49,0x0e,0x16,0x13,0x2f,0x63,0x4a,0x99,0x87,0x61,0x49,0x44,0x12,0xc6}},
-    {L"shared-runtime\\cpu-generic\\vcruntime140.dll", 123472,
-     {0x18,0x41,0x46,0x85,0x27,0x27,0xa9,0xdb,0x4e,0xea,0x06,0x17,0x87,0x16,0xbe,0xc3,
-      0xcd,0xbb,0x10,0x15,0xc9,0x11,0xf6,0xb0,0xf9,0x15,0xb1,0x84,0xad,0x77,0x75,0xb2}},
-    {L"shared-runtime\\cpu-generic\\vcruntime140_1.dll", 47264,
-     {0xe6,0xbf,0xb3,0x66,0x2a,0xb4,0xb1,0x96,0x9a,0x73,0x44,0x1d,0xbe,0x35,0xc9,0x6d,
-      0x51,0x44,0x1b,0x6b,0xff,0x8c,0xf1,0xfe,0x74,0x30,0xbd,0x5b,0x24,0x6c,0xa6,0x05}},
-    {L"shared-runtime\\cpu-generic\\msvcp140_1.dll", 35488,
-     {0x2d,0xd6,0x70,0xf8,0x74,0x56,0x2f,0xbd,0xca,0x5b,0x02,0x2d,0xf1,0x94,0x3d,0x70,
-      0xa5,0x7b,0xa9,0x1f,0xde,0x55,0x92,0x80,0xe3,0xa1,0xda,0xeb,0xe4,0xdb,0x23,0x80}},
-    {L"shared-runtime\\cpu-generic\\msvcp140.dll", 553552,
-     {0xde,0xf4,0x6a,0xa6,0xa8,0xf7,0x2f,0x27,0xba,0xfa,0xc0,0xc4,0x33,0x34,0x41,0x94,
-      0x86,0xa4,0xd1,0xdc,0xdb,0x6c,0x47,0x9a,0x8e,0xf7,0x03,0x4b,0x3e,0x1f,0xa4,0xcb}},
-    {L"cpu-avx2\\SnapRail_ocr.dll", 819712,
-     {0x0f,0x23,0xdf,0x87,0x4f,0x24,0x62,0xcf,0xe6,0x74,0x8f,0xbc,0xc9,0xca,0x04,0x74,
-      0x7b,0xaf,0x88,0xf4,0xdb,0x27,0x28,0xb1,0xb5,0x57,0x1a,0xe5,0x69,0x8d,0x58,0x86}, 0, true},
-    {L"shared-runtime\\cpu-avx2\\ggml.dll", 2817022,
-     {0x75,0x70,0xf8,0x71,0x90,0x26,0x7a,0xc1,0x99,0x45,0x51,0xb3,0xa7,0x43,0x84,0x83,
-      0x2c,0x54,0xf5,0x92,0xeb,0xf0,0x5d,0x63,0x28,0xfa,0x30,0x87,0xd1,0x2b,0x2c,0x3c}, 0, true},
-    {L"shared-runtime\\cpu-avx2\\ggml-base.dll", 1416801,
-     {0xf7,0xe0,0xeb,0x2d,0x64,0x52,0xa4,0xab,0x7f,0x22,0x37,0x96,0xfe,0x1d,0xe9,0x8b,
-      0x1b,0x05,0x7e,0x20,0xe6,0xfc,0x38,0x24,0x56,0x82,0x2b,0xa9,0x4c,0xfc,0x94,0xd7}, 0, true},
-    {L"shared-runtime\\cpu-avx2\\ggml-cpu.dll", 1691031,
-     {0x33,0x16,0x6c,0xb4,0x1c,0xaf,0x90,0x4d,0x5a,0x5c,0xc3,0x98,0xb0,0xe5,0xd8,0x68,
-      0x0a,0xf2,0x74,0xf6,0x77,0x22,0x21,0x31,0x2c,0x23,0x65,0x27,0x69,0xc0,0x58,0xf8}, 0, true},
+    /* Runtime members vary by upstream package or build toolchain; require nonempty ZIP CRC-checked data. */
+    {L"shared-runtime\\cpu-generic\\crispembed.dll", 0, {0}},
+    {L"shared-runtime\\cpu-generic\\ggml.dll", 0, {0}},
+    {L"shared-runtime\\cpu-generic\\ggml-base.dll", 0, {0}},
+    {L"shared-runtime\\cpu-generic\\ggml-cpu.dll", 0, {0}},
+    {L"shared-runtime\\cpu-generic\\vcruntime140.dll", 0, {0}},
+    {L"shared-runtime\\cpu-generic\\vcruntime140_1.dll", 0, {0}},
+    {L"shared-runtime\\cpu-generic\\msvcp140_1.dll", 0, {0}},
+    {L"shared-runtime\\cpu-generic\\msvcp140.dll", 0, {0}},
+    {L"cpu-avx2\\SnapRail_ocr.dll", 0, {0}, 0, true},
+    {L"shared-runtime\\cpu-avx2\\ggml.dll", 0, {0}, 0, true},
+    {L"shared-runtime\\cpu-avx2\\ggml-base.dll", 0, {0}, 0, true},
+    {L"shared-runtime\\cpu-avx2\\ggml-cpu.dll", 0, {0}, 0, true},
 };
 
 static const WCHAR *const kNotes[] = {L"NOTICE.txt", L"Apache-2.0.txt", L"LICENSE",
                                       L"NOTICE.marker", L"NOTICE.sheenbidi", L"NOTICE.teleocr"};
+
+static uint32_t zip_crc32(const uint8_t *p, size_t n)
+{
+    static const uint32_t table[16] = {
+        0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac,
+        0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c,
+        0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c,
+        0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c,
+    };
+    uint32_t crc = UINT32_MAX;
+    while (n--) {
+        crc ^= *p++;
+        crc = (crc >> 4) ^ table[crc & 15];
+        crc = (crc >> 4) ^ table[crc & 15];
+    }
+    return ~crc;
+}
 
 static const WCHAR *const kLegacy[] = {
     L"PP-OCRv6_tiny_rec-q8-head.gguf",
@@ -382,7 +375,7 @@ static bool formula_shared_file(const WCHAR *name)
     return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-/* Extract only the known OCR files from the archive; all model and DLL bytes are pinned. */
+/* Extract only known files. Models/resources are SHA-pinned; extracted entries' ZIP CRCs are checked. */
 static int zip_unpack(const uint8_t *zip, size_t n)
 {
     if (n < 22 || rd32(zip + n - 22) != 0x06054b50) return OCR_GET_CHECK;
@@ -397,6 +390,8 @@ static int zip_unpack(const uint8_t *zip, size_t n)
     for (uint32_t i = 0; i < count; i++) {
         if (dir_end - e < 46 || rd32(e) != 0x02014b50) return OCR_GET_CHECK;
         uint32_t method = rd16(e + 10), csize = rd32(e + 20), usize = rd32(e + 24);
+        uint32_t expected_crc = rd32(e + 16);
+        if (usize > MODULE_MAX_BYTES) return OCR_GET_CHECK;
         uint32_t nlen = rd16(e + 28), at = rd32(e + 42);
         const char *name = (const char *)e + 46;
         if ((size_t)(dir_end - e) < 46 + (size_t)nlen + rd16(e + 30) + rd16(e + 32)) return OCR_GET_CHECK;
@@ -435,7 +430,7 @@ static int zip_unpack(const uint8_t *zip, size_t n)
         }
         if (part) {
             uint32_t bit = 1u << part_index;
-            if ((seen & bit) || usize != expected) return OCR_GET_CHECK;
+            if ((seen & bit) || (expected ? usize != expected : !usize)) return OCR_GET_CHECK;
             seen |= bit;
         }
         if ((uint64_t)at + 30 > dir_at || rd32(zip + at) != 0x04034b50) return OCR_GET_CHECK;
@@ -445,10 +440,11 @@ static int zip_unpack(const uint8_t *zip, size_t n)
         const uint8_t *out = mem ? mem : data;
         int result = method == 8 ? (mem && inflate(data, csize, mem, usize) ? OCR_GET_OK : OCR_GET_CHECK)
                                  : method == 0 && csize == usize ? OCR_GET_OK : OCR_GET_CHECK;
+        if (result == OCR_GET_OK && zip_crc32(out, usize) != expected_crc) result = OCR_GET_CHECK;
         if (result == OCR_GET_OK && part) {
             if (embedded) {
                 if (memcmp(out, embedded, usize)) result = OCR_GET_CHECK;
-            } else {
+            } else if (part->size) {
                 sha256(out, usize, sha);
                 if (memcmp(sha, part->sha, 32)) result = OCR_GET_CHECK;
             }
@@ -474,13 +470,24 @@ typedef struct {
     void (*progress)(int, void *);
     void *ctx;
     int shown;
+    bool alloc_failed;
 } Fetch;
 
-static bool fetch_sink(const void *data, DWORD n, void *ctx)
+static bool fetch_sink(const void *data, DWORD n, DWORD content_length, void *ctx)
 {
     Fetch *f = ctx;
-    if (*f->cancel || n > f->total - f->have)
-        return false; /* given up, or not the file that was published */
+    if (*f->cancel || !content_length || content_length > MODULE_MAX_BYTES)
+        return false;
+    if (!f->buf) {
+        f->total = content_length;
+        f->buf = mem_alloc(f->total);
+        if (!f->buf) {
+            f->alloc_failed = true;
+            return false;
+        }
+    }
+    if (content_length != f->total || n > f->total - f->have)
+        return false;
     memcpy(f->buf + f->have, data, n);
     f->have += n;
     int pct = (int)((uint64_t)f->have * 100 / f->total);
@@ -489,24 +496,28 @@ static bool fetch_sink(const void *data, DWORD n, void *ctx)
     return true;
 }
 
-/* Download the pinned module ZIP, then validate its contents before installing them. */
-static int get(const WCHAR *path, uint32_t bytes, volatile LONG *cancel,
+/* Download the module ZIP using its advertised size, then validate before installing it. */
+static int get(const WCHAR *path, volatile LONG *cancel,
                void (*progress)(int percent, void *ctx), void *ctx)
 {
-    Fetch f = {mem_alloc(bytes), 0, bytes, cancel, progress, ctx, -1};
-    DWORD status;
-    if (!f.buf) return OCR_GET_WRITE;
-    bool whole = http_fetch(UPDATE_HOST, path, NULL, &status, fetch_sink, &f) && f.have == bytes;
-    int result = *cancel ? OCR_GET_CANCEL : !whole ? OCR_GET_NET : zip_unpack(f.buf, f.have);
+    Fetch f = {0};
+    f.cancel = cancel;
+    f.progress = progress;
+    f.ctx = ctx;
+    f.shown = -1;
+    DWORD status = 0;
+    bool whole = http_fetch(UPDATE_HOST, path, NULL, &status, fetch_sink, &f) &&
+                 f.buf && f.have == f.total;
+    int result = *cancel ? OCR_GET_CANCEL : f.alloc_failed ? OCR_GET_WRITE :
+                 !whole ? OCR_GET_NET : zip_unpack(f.buf, f.have);
     mem_free(f.buf);
     return result;
 }
-
 int ocr_get(volatile LONG *cancel, void (*progress)(int percent, void *ctx), void *ctx)
 {
     LONG never_cancel = 0;
     if (!cancel) cancel = &never_cancel;
-    return get(MODULE_PATH, MODULE_BYTES, cancel, progress, ctx);
+    return get(MODULE_PATH, cancel, progress, ctx);
 }
 
 /* ---- carried by the program itself ----
@@ -579,43 +590,53 @@ bool ocr_unpack(void)
 }
 
 
+static bool ocr_delete_if_present(const WCHAR *path)
+{
+    if (DeleteFileW(path)) return true;
+    DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+static bool ocr_remove_empty_dir(const WCHAR *path)
+{
+    if (RemoveDirectoryW(path)) return true;
+    DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIR_NOT_EMPTY;
+}
+
 /* ---- removed ---- */
 
 bool ocr_remove(void)
 {
     WCHAR dir[MAX_PATH * 2], path[MAX_PATH * 2];
     ocr_dir(dir, COUNTOF(dir));
-    for (int i = COUNTOF(kParts) - 1; i >= 0; i--) { /* the DLLs first: a helper still there holds them, and then nothing goes */
-        if (part_path(kParts[i].name, L"", path, COUNTOF(path)) && !DeleteFileW(path) && GetLastError() != ERROR_FILE_NOT_FOUND &&
-            GetLastError() != ERROR_PATH_NOT_FOUND) /* neither the file nor the folder there: nothing to remove */
-            return false;
-        if (part_path(kParts[i].name, L".part", path, COUNTOF(path)))
-            DeleteFileW(path);
+    for (int i = COUNTOF(kParts) - 1; i >= 0; i--) {
+        if (!part_path(kParts[i].name, L"", path, COUNTOF(path)) || !ocr_delete_if_present(path)) return false;
+        if (!part_path(kParts[i].name, L".part", path, COUNTOF(path)) || !ocr_delete_if_present(path)) return false;
     }
-    for (int i = 0; i < COUNTOF(kLegacy); i++)
-        if (part_path(kLegacy[i], L"", path, COUNTOF(path)) && !DeleteFileW(path) &&
-            GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
-            return false;
-    for (int i = 0; i < COUNTOF(kNotes); i++)
-        if (part_path(kNotes[i], L"", path, COUNTOF(path)))
-            DeleteFileW(path);
+    for (int i = 0; i < COUNTOF(kLegacy); i++) {
+        if (!part_path(kLegacy[i], L"", path, COUNTOF(path)) || !ocr_delete_if_present(path)) return false;
+    }
+    for (int i = 0; i < COUNTOF(kNotes); i++) {
+        if (!part_path(kNotes[i], L"", path, COUNTOF(path)) || !ocr_delete_if_present(path)) return false;
+    }
+    bool good = true;
     if (lstrlenW(dir) + 10 < COUNTOF(path)) {
         wsprintfW(path, L"%s\\cpu-avx2", dir);
-        RemoveDirectoryW(path);
-    }
+        if (!ocr_remove_empty_dir(path)) good = false;
+    } else good = false;
     if (lstrlenW(dir) + 16 < COUNTOF(path)) {
         wsprintfW(path, L"%s\\shared-runtime\\cpu-generic", dir);
-        RemoveDirectoryW(path);
+        if (!ocr_remove_empty_dir(path)) good = false;
         wsprintfW(path, L"%s\\shared-runtime\\cpu-avx2", dir);
-        RemoveDirectoryW(path);
+        if (!ocr_remove_empty_dir(path)) good = false;
         wsprintfW(path, L"%s\\shared-runtime\\vulkan", dir);
-        RemoveDirectoryW(path);
+        if (!ocr_remove_empty_dir(path)) good = false;
         wsprintfW(path, L"%s\\shared-runtime", dir);
-        RemoveDirectoryW(path);
-    }
-    RemoveDirectoryW(dir); /* stays when something else is in it */
-    if (!formula_installed()) return formula_remove();
-    return true;
+        if (!ocr_remove_empty_dir(path)) good = false;
+    } else good = false;
+    if (!ocr_remove_empty_dir(dir)) good = false;
+    return !formula_installed() ? formula_remove() && good : good;
 }
 
 int ocr_size_mb(void)
@@ -815,10 +836,10 @@ typedef struct {
     volatile LONG *cancel;
 } QrFetch;
 
-static bool qr_fetch_sink(const void *data, DWORD n, void *ctx)
+static bool qr_fetch_sink(const void *data, DWORD n, DWORD content_length, void *ctx)
 {
     QrFetch *f = ctx;
-    if (*f->cancel || n > QR_ARCHIVE_LIMIT - f->have)
+    if (*f->cancel || content_length > QR_ARCHIVE_LIMIT || n > QR_ARCHIVE_LIMIT - f->have)
         return false;
     memcpy(f->buf + f->have, data, n);
     f->have += n;

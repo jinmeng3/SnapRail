@@ -32,11 +32,11 @@ void update_check(UpdateResult *r);
 bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx);
 
 /* GET https://host/path, following redirects; the body goes to sink piece by piece
- * (false from it ends the transfer). headers: more request headers, each ending in
- * CR LF, or NULL. *status is set before the first piece: 200, or 206 for a range.
- * True when the whole body went through. Blocking. */
+ * (false from it ends the transfer). Each call receives Content-Length, or 0 if
+ * unknown. headers: extra request headers ending in CR LF, or NULL. *status is set
+ * before the first piece: 200, or 206 for a range. True when the whole body passed. */
 bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWORD *status,
-                bool (*sink)(const void *data, DWORD n, void *ctx), void *ctx);
+                bool (*sink)(const void *data, DWORD n, DWORD content_length, void *ctx), void *ctx);
 
 /* Installed copies have the program's Start menu shortcut; portable copies may also
  * contain SnapRail.com, so the shortcut target distinguishes them. */

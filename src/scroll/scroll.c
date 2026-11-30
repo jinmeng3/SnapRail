@@ -221,11 +221,14 @@ static void thumb_update(void)
     }
 }
 
-static void grab(void)
+static bool grab(void)
 {
     HDC scr = GetDC(NULL);
-    BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY | CAPTUREBLT);
+    if (!scr)
+        return false;
+    BOOL ok = BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY | CAPTUREBLT);
     ReleaseDC(NULL, scr);
+    return ok != 0;
 }
 
 /* ---- the windows ---- */
@@ -432,7 +435,8 @@ static void tick(void)
     }
     bool was_first = L.first, was_lost = L.lost;
     int rows = L.rows, pos = L.pos;
-    grab();
+    if (!grab())
+        return;
     int frame = stitch_frame();
     if (frame < 0) {
         long_memory_fail();

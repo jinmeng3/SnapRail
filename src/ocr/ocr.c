@@ -362,6 +362,7 @@ bool ocr_load(const WCHAR *dir, int threads)
     if (!path_utf8(det, &det8) || !path_utf8(rec, &rec8)) {
         mem_free(det8);
         mem_free(rec8);
+        unload();
         return false;
     }
     DWORD ncpu = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);

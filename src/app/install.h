@@ -20,4 +20,4 @@ static inline void uninstall_lnk(int lang, WCHAR *out)
 }
 
 int uninstall_main(bool silent); /* `SnapRail.exe --uninstall [/S]` */
-int uninstall_cleanup(const WCHAR *pid_arg); /* internal no-UI cleanup process mode */
+int uninstall_cleanup(const WCHAR *pid_arg, bool silent); /* post-parent cleanup process mode */

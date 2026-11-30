@@ -220,7 +220,7 @@ bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(in
                     break;
                 if (total < 2)
                     memcpy(head + total, buf, MINI(2 - total, got));
-                if (!WriteFile(f, buf, got, &w, NULL) || w != got || total + got > 64u * 1024 * 1024) {
+                if (!WriteFile(f, buf, got, &w, NULL) || w != got || total + got > 256u * 1024 * 1024) {
                     ok = false;
                     break;
                 }
@@ -247,7 +247,7 @@ bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(in
 }
 
 bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWORD *status,
-                bool (*sink)(const void *data, DWORD n, void *ctx), void *ctx)
+                bool (*sink)(const void *data, DWORD n, DWORD content_length, void *ctx), void *ctx)
 {
     *status = 0;
     if (!wh_load())
@@ -256,11 +256,15 @@ bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWOR
     BYTE *buf = mem_alloc(BUF);
     Http h;
     bool ok = buf && http_get(&h, host, path, headers, true, status) && (*status == 200 || *status == 206);
+    DWORD content_length = 0, size = sizeof content_length;
+    if (ok && !WH.headers(h.r, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                          WINHTTP_HEADER_NAME_BY_INDEX, &content_length, &size, WINHTTP_NO_HEADER_INDEX))
+        content_length = 0;
     for (DWORD got = 0; ok;) {
         ok = WH.read(h.r, buf, BUF, &got) != 0;
         if (!ok || !got)
             break; /* failed, or the end */
-        if (!sink(buf, got, ctx)) {
+        if (!sink(buf, got, content_length, ctx)) {
             ok = false; /* the caller has enough, or gave up */
             break;
         }

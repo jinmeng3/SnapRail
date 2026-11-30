@@ -869,6 +869,7 @@ SFUNC gdi_tile
         sub r12d, dword ptr [rcx + TILE_RC + RC_L]      /* w */
         mov r13d, dword ptr [rcx + TILE_RC + RC_B]
         sub r13d, dword ptr [rcx + TILE_RC + RC_T]      /* h */
+        mov qword ptr [rbx + TILE_BITS], 0
         lea rcx, [rbx + TILE_GDI]
         mov edx, r12d
         mov r8d, r13d
@@ -893,6 +894,8 @@ SFUNC gdi_tile
         mov qword ptr [rsp + 56], rax
         mov qword ptr [rsp + 64], K_SRCCOPY
         API BitBlt
+        test eax, eax
+        jz .Lgt_ret
         mov rax, qword ptr [rbx + TILE_GDI + IMG_PX]
         mov qword ptr [rbx + TILE_BITS], rax
         shl r12d, 2

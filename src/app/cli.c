@@ -136,8 +136,8 @@ static int cmd_update(int ac, WCHAR **av, bool json)
             PROCESS_INFORMATION pi;
             if (cmd.p && CreateProcessW(setup, cmd.p, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
                 DWORD rc = 1;
-                WaitForSingleObject(pi.hProcess, 120000);
-                if (GetExitCodeProcess(pi.hProcess, &rc) && rc == 0) {
+                if (WaitForSingleObject(pi.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+                    GetExitCodeProcess(pi.hProcess, &rc) && rc == 0) {
                     updated = true;
                     installed = !portable_copy;
                     code = EXIT_OK;

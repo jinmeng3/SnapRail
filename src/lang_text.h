@@ -854,6 +854,14 @@ X(UNINST_DONE,
   "SnapRail 已卸载。", "SnapRail 已解除安裝。", "SnapRail was uninstalled.",
   "SnapRail をアンインストールしました。", "SnapRail가 제거되었습니다.", "SnapRail a été désinstallé.",
   "SnapRail wurde deinstalliert.", "SnapRail se ha desinstalado.")
+X(UNINST_FAILED,
+  "卸载未完成。部分文件无法删除。", "解除安裝未完成。部分檔案無法刪除。",
+  "Uninstall incomplete. Some files could not be removed.",
+  "アンインストールは完了していません。一部のファイルを削除できませんでした。",
+  "제거가 완료되지 않았습니다. 일부 파일을 삭제하지 못했습니다.",
+  "Désinstallation incomplète. Certains fichiers n'ont pas pu être supprimés.",
+  "Deinstallation unvollständig. Einige Dateien konnten nicht entfernt werden.",
+  "Desinstalación incompleta. No se pudieron eliminar algunos archivos.")
 
 /* ---- the comments at the top of SnapRail.ini (config.c) ---- */
 X(INI_1,

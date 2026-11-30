@@ -932,8 +932,8 @@ static DWORD WINAPI fetch_thread(void *p)
 static DWORD WINAPI install_thread(void *proc)
 {
     DWORD code = 1;
-    WaitForSingleObject((HANDLE)proc, 120000);
-    if (!GetExitCodeProcess((HANDLE)proc, &code) || code == STILL_ACTIVE)
+    if (WaitForSingleObject((HANDLE)proc, INFINITE) != WAIT_OBJECT_0 ||
+        !GetExitCodeProcess((HANDLE)proc, &code) || code == STILL_ACTIVE)
         code = 1;
     CloseHandle((HANDLE)proc);
     PostMessageW(S.dlg, WM_APP_UPD_DONE, code, 0);

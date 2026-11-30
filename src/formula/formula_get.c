@@ -4,6 +4,7 @@
 
 /* Source assets are selected by the user in the formula settings page. */
 #define FORMULA_MODEL_BYTES 22739744u
+#define FORMULA_RUNTIME_MAX_BYTES (64u * 1024u * 1024u)
 
 typedef struct { const WCHAR *name; DWORD size; int resource; } FormulaFile;
 static const FormulaFile files[] = {
@@ -159,7 +160,7 @@ static int copy_file(const WCHAR *source, const WCHAR *target, const WCHAR *tmp,
     if (in == INVALID_HANDLE_VALUE) return FORMULA_GET_SOURCE;
     LARGE_INTEGER size;
     if (!GetFileSizeEx(in, &size) || size.QuadPart <= 0 ||
-        (expected && size.QuadPart != expected) || (!expected && size.QuadPart > 4 * 1024 * 1024)) {
+        (expected && size.QuadPart != expected) || (!expected && size.QuadPart > FORMULA_RUNTIME_MAX_BYTES)) {
         CloseHandle(in);
         return FORMULA_GET_CHECK;
     }
@@ -253,7 +254,11 @@ int formula_get(const WCHAR *model_dir, const WCHAR *runtime_dir, volatile LONG 
         }
         if (result != FORMULA_GET_OK) return result;
         done += files[i].size;
-        if (progress) progress((int)(done * 100 / total), ctx);
+        if (progress) {
+            int percent = (int)(done * 100 / total);
+            if (i + 1 < COUNTOF(files) && percent >= 100) percent = 99;
+            progress(percent, ctx);
+        }
     }
     return formula_installed() ? (remove_legacy() ? FORMULA_GET_OK : FORMULA_GET_WRITE) : FORMULA_GET_CHECK;
 }
@@ -269,6 +274,20 @@ int formula_size_mb(void)
         bytes += ((uint64_t)d.nFileSizeHigh << 32) | d.nFileSizeLow;
     }
     return (int)((bytes + 512 * 1024) >> 20);
+}
+
+static bool formula_delete_if_present(const WCHAR *path)
+{
+    if (DeleteFileW(path)) return true;
+    DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+static bool formula_remove_empty_dir(const WCHAR *path)
+{
+    if (RemoveDirectoryW(path)) return true;
+    DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIR_NOT_EMPTY;
 }
 
 static bool remove_known_dir_files(const WCHAR *root, const WCHAR *subdir, bool remove_runtime, bool remove_engine, bool *good)
@@ -294,7 +313,7 @@ static bool remove_known_dir_files(const WCHAR *root, const WCHAR *subdir, bool 
                 *good = false;
         }
     }
-    RemoveDirectoryW(dir);
+    if (!formula_remove_empty_dir(dir)) *good = false;
     return true;
 }
 
@@ -312,9 +331,13 @@ bool formula_remove(void)
                 lstrcmpiW(fd.cFileName, L"SnapRail_formula.dll") &&
                 lstrcmpiW(fd.cFileName, L"LICENSE-FormulaEngine.txt")) continue;
             wsprintfW(tmp, L"%s\\%s", dir, fd.cFileName);
-            if (!DeleteFileW(tmp) && GetLastError() != ERROR_FILE_NOT_FOUND) good = false;
+            if (!formula_delete_if_present(tmp)) good = false;
         } while (FindNextFileW(search, &fd));
+        if (GetLastError() != ERROR_NO_MORE_FILES) good = false;
         FindClose(search);
+    } else {
+        DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) good = false;
     }
     wsprintfW(path, L"%s\\onnx\\*", dir);
     search = FindFirstFileW(path, &fd);
@@ -322,21 +345,25 @@ bool formula_remove(void)
         do {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
             wsprintfW(tmp, L"%s\\onnx\\%s", dir, fd.cFileName);
-            DeleteFileW(tmp);
+            if (!formula_delete_if_present(tmp)) good = false;
         } while (FindNextFileW(search, &fd));
+        if (GetLastError() != ERROR_NO_MORE_FILES) good = false;
         FindClose(search);
+    } else {
+        DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) good = false;
     }
     wsprintfW(path, L"%s\\onnx", dir);
-    RemoveDirectoryW(path);
+    if (!formula_remove_empty_dir(path)) good = false;
     if (!keep_runtime) {
         remove_known_dir_files(app, L"shared-runtime\\cpu-generic", true, false, &good);
         remove_known_dir_files(app, L"shared-runtime\\cpu-avx2", true, false, &good);
         remove_known_dir_files(app, L"shared-runtime\\vulkan", true, false, &good);
         wsprintfW(path, L"%s\\shared-runtime", app);
-        RemoveDirectoryW(path);
+        if (!formula_remove_empty_dir(path)) good = false;
     }
     remove_known_dir_files(dir, L"cpu-generic", !keep_runtime, true, &good);
     remove_known_dir_files(dir, L"cpu-avx2", !keep_runtime, true, &good);
-    RemoveDirectoryW(dir);
+    if (!formula_remove_empty_dir(dir)) good = false;
     return good;
 }

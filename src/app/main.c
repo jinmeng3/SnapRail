@@ -1587,7 +1587,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     if (argc > 2 && arg_eq(argv[1], L"--quick-save"))
         return quick_save(argv[2]);
     if (argc > 2 && arg_eq(argv[1], L"--uninstall-cleanup"))
-        return uninstall_cleanup(argv[2]);
+        return uninstall_cleanup(argv[2], argc > 3 && arg_eq(argv[3], L"1"));
     if (argc > 1 && arg_eq(argv[1], L"--uninstall"))
         return uninstall_main(argc > 2 && (arg_eq(argv[2], L"/S") || arg_eq(argv[2], L"-S")));
 
