@@ -26,7 +26,6 @@ copy /y "%RUNTIME%\NOTICE.sheenbidi" build\setup_notice.sheenbidi >nul || goto :
 copy /y "%RUNTIME%\NOTICE.teleocr" build\setup_notice.teleocr >nul || goto :failed
 for %%f in (build\setup_crispembed.dll build\setup_ggml.dll build\setup_ggml_base.dll build\setup_ggml_cpu.dll build\setup_vcruntime140.dll build\setup_vcruntime140_1.dll build\setup_msvcp140_1.dll build\setup_msvcp140.dll build\setup_formula_engine.dll) do if %%~zf EQU 0 (echo Empty installer resource: %%f & goto :failed)
 call :expect_size build\setup_formula_model.gguf 22739744 || goto :failed
-call :expect_size build\setup_crispembed.dll 7956992 || goto :failed
 call :expect_size build\setup_apache-2.0.txt 11560 || goto :failed
 call :expect_size build\setup_crispembed_license.txt 4850 || goto :failed
 call :expect_size build\setup_notice.marker 4252 || goto :failed

@@ -8,7 +8,8 @@
 typedef struct { const WCHAR *name; DWORD size; int resource; } FormulaFile;
 static const FormulaFile files[] = {
     {L"texo-distill-q8_0.gguf", FORMULA_MODEL_BYTES},
-    {L"crispembed.dll", 7956992u},
+    /* CrispEmbed is built per toolchain; its binary size is not stable. */
+    {L"crispembed.dll", 0},
     {L"ggml.dll", 0},
     {L"ggml-base.dll", 0},
     {L"ggml-cpu.dll", 0},
