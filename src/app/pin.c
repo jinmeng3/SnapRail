@@ -25,9 +25,10 @@
 #define RACK_PEEK_MS 2500
 #define RACK_SWAY_MS 560
 #define RACK_SHIFT_MS 180
+#define RACK_ENTRY_MS 260
 #define WM_APP_OUTLINE (WM_APP + 7)
 enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_RESET, CM_TOP_ALL, CM_TOP, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS, CM_RACK, CM_STORE };
-enum { RACK_PAD = 16, RACK_STEP = 190, RACK_CARD_MAX_W = 164, RACK_CARD_MAX_H = 98, RACK_CARD_FRAME = 4, RACK_PIN_OFFSET = 10, RACK_ROPE_TOP = 50, RACK_ROPE_SAG = 12 };
+enum { RACK_PAD = 16, RACK_STEP = 190, RACK_CARD_MAX_W = 164, RACK_CARD_MAX_H = 98, RACK_CARD_FRAME = 4, RACK_PIN_OFFSET = 10, RACK_ENTRY_DISTANCE = 22, RACK_ROPE_TOP = 50, RACK_ROPE_SAG = 12 };
 typedef struct Pin {
     HWND hwnd; /* NULL: the window is gone, a save still holds the picture */
     Img img;
@@ -261,6 +262,31 @@ static int rack_shift_offset(Pin *p, ULONGLONG now)
     return (int)lroundf(p->rack_shift_px * (1.f - t));
 }
 
+/* AHEasing-compatible curves kept local for the no-CRT app. */
+static float rack_cubic_ease_out(float t)
+{
+    float remaining = 1.f - t;
+    return 1.f - remaining * remaining * remaining;
+}
+
+static float rack_back_ease_out(float t)
+{
+    float u = t - 1.f;
+    return 1.f + 2.70158f * u * u * u + 1.70158f * u * u;
+}
+static int rack_entry_offset(Pin *p, ULONGLONG now)
+{
+    if (!p || !p->rack_swaying)
+        return 0;
+    ULONGLONG elapsed = now - p->rack_sway_start;
+    if (elapsed >= RACK_ENTRY_MS)
+        return 0;
+    float t = (float)elapsed / RACK_ENTRY_MS;
+    float eased = rack_back_ease_out(t);
+    float direction = P.rack_bottom ? 1.f : -1.f;
+    return (int)lroundf(direction * (1.f - eased) * rack_px(RACK_ENTRY_DISTANCE));
+}
+
 static RECT rack_card_rect_at(int slot, RECT client, ULONGLONG now, int extra_x)
 {
     int index = P.rack_first + slot;
@@ -270,8 +296,8 @@ static RECT rack_card_rect_at(int slot, RECT client, ULONGLONG now, int extra_x)
     int center = rack_slot_center(slot, client.right) + rack_sway_offset(p, now) +
                  rack_shift_offset(p, now) + extra_x;
     int rope = rack_rope_y(center, client.right);
-    int top = P.rack_bottom ? rope - rack_px(RACK_PIN_OFFSET) - height
-                            : rope + rack_px(RACK_PIN_OFFSET);
+    int top = (P.rack_bottom ? rope - rack_px(RACK_PIN_OFFSET) - height
+                             : rope + rack_px(RACK_PIN_OFFSET)) + rack_entry_offset(p, now);
     return (RECT){center - width / 2, top, center - width / 2 + width, top + height};
 }
 
@@ -524,12 +550,15 @@ static void rack_sway_update(ULONGLONG now)
             continue;
         active = true;
         if (have_client) {
+            int extra_y = RACK_PIN_OFFSET + RACK_ROPE_SAG + 4;
+            if (sway && now - p->rack_sway_start < RACK_ENTRY_MS)
+                extra_y += RACK_ENTRY_DISTANCE;
             RECT current = rack_card_rect_at(slot, client, now, 0);
-            InflateRect(&current, rack_px(4), rack_px(RACK_ROPE_SAG + 4));
+            InflateRect(&current, rack_px(4), rack_px(extra_y));
             if (shift) {
                 int current_shift = rack_shift_offset(p, now);
                 RECT start = rack_card_rect_at(slot, client, now, (int)lroundf(p->rack_shift_px) - current_shift);
-                InflateRect(&start, rack_px(4), rack_px(RACK_ROPE_SAG + 4));
+                InflateRect(&start, rack_px(4), rack_px(extra_y));
                 current.left = MINI(current.left, start.left);
                 current.top = MINI(current.top, start.top);
                 current.right = MAXI(current.right, start.right);
@@ -624,8 +653,7 @@ static void rack_track(void)
             P.rack_anim_start = now;
         }
         float t = fminf(1.f, (float)(now - P.rack_anim_start) / RACK_ANIM_MS);
-        float remaining = 1.f - t;
-        float eased = 1.f - remaining * remaining * remaining;
+        float eased = rack_cubic_ease_out(t);
         int y = P.rack_anim_from + (int)lroundf((target_y - P.rack_anim_from) * eased);
         P.rack_current_y = y;
         /* Layered content stays cached while only its screen position changes. */
@@ -760,6 +788,7 @@ static void rack_paint(HWND h)
     FillRect(dc, &rc, GetStockObject(DC_BRUSH));
 
     int count = rack_count(), slots = rack_visible_slots();
+    ULONGLONG now = GetTickCount64();
     rack_rope_stroke(dc, rc.right, 0, RGB(190, 204, 222));
 
     if (!count) {
@@ -778,7 +807,11 @@ static void rack_paint(HWND h)
         for (int slot = 0; slot < slots; slot++) {
             int index = P.rack_first + slot;
             Pin *p = P.rack_items[index];
-            RECT card = rack_card_rect(slot, rc);
+            RECT card = rack_card_rect_at(slot, rc, now, 0);
+            RECT damage = card, overlap;
+            InflateRect(&damage, rack_px(4), rack_px(RACK_PIN_OFFSET + RACK_ROPE_SAG + RACK_ENTRY_DISTANCE + 4));
+            if (!IntersectRect(&overlap, &damage, &dirty))
+                continue;
             int cx = (card.left + card.right) / 2;
             bool selected = index == P.rack_selected;
             bool hot = P.rack_hover == slot + 3, pressed = hot && P.rack_pressed == slot + 3;
