@@ -10,6 +10,7 @@
 #include <dwmapi.h>
 #include <math.h>
 #include <windowsx.h>
+#include <gdiplus.h>
 
 #ifndef DWMWA_WINDOW_CORNER_PREFERENCE
 #define DWMWA_WINDOW_CORNER_PREFERENCE 33
@@ -681,6 +682,124 @@ static void rack_dismiss(void)
 }
 
 static Img rack_supersample;
+static Img rack_rope_image;
+static RECT rack_rope_image_rect;
+static int rack_rope_cache_width, rack_rope_cache_height, rack_rope_cache_dpi;
+static bool rack_rope_cache_bottom, rack_rope_cache_attempted, rack_rope_cache_valid;
+static ULONG_PTR rack_gdiplus_token;
+static bool rack_gdiplus_attempted, rack_gdiplus_started;
+
+static bool rack_gdiplus_start(void)
+{
+    if (rack_gdiplus_attempted)
+        return rack_gdiplus_started;
+    GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
+    rack_gdiplus_attempted = true;
+    rack_gdiplus_started = GdiplusStartup(&rack_gdiplus_token, &input, NULL) == Ok;
+    return rack_gdiplus_started;
+}
+
+static bool rack_rope_render(int width, int height)
+{
+    int left, right;
+    rack_rope_bounds(width, &left, &right);
+    int span = right - left;
+    if (span <= 0 || !rack_gdiplus_start())
+        return false;
+
+    int base = P.rack_bottom ? rack_px(RACK_WINDOW_H - RACK_ROPE_TOP) : rack_px(RACK_ROPE_TOP);
+    int direction = P.rack_bottom ? -1 : 1;
+    int sag = rack_px(RACK_ROPE_SAG);
+    int control = sag * 4 / 3;
+    int stroke = rack_px(2);
+    int pad = stroke + 2;
+    int curve_end = base + direction * sag;
+    RECT bounds = {MAXI(0, left - pad), MAXI(0, MINI(base, curve_end) - pad),
+                   MINI(width, right + pad + 1), MINI(height, MAXI(base, curve_end) + pad + 1)};
+    if (bounds.right <= bounds.left || bounds.bottom <= bounds.top)
+        return false;
+
+    Img image = {0};
+    if (!img_create(&image, bounds.right - bounds.left, bounds.bottom - bounds.top)) {
+        img_destroy(&image);
+        return false;
+    }
+    memset(image.px, 0, (size_t)image.w * image.h * sizeof(*image.px));
+
+    GpBitmap *bitmap = NULL;
+    GpGraphics *graphics = NULL;
+    GpPen *pen = NULL;
+    GpStatus status = GdipCreateBitmapFromScan0(image.w, image.h, image.w * 4, PixelFormat32bppPARGB,
+                                                 (BYTE *)image.px, &bitmap);
+    if (status == Ok)
+        status = GdipGetImageGraphicsContext((GpImage *)bitmap, &graphics);
+    if (status == Ok)
+        status = GdipSetPageUnit(graphics, UnitPixel);
+    if (status == Ok)
+        status = GdipGraphicsClear(graphics, 0);
+    if (status == Ok)
+        status = GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
+    if (status == Ok)
+        status = GdipSetPixelOffsetMode(graphics, PixelOffsetModeHalf);
+    if (status == Ok)
+        status = GdipSetCompositingMode(graphics, CompositingModeSourceOver);
+    if (status == Ok)
+        status = GdipCreatePen1(0xFFBECCDEu, (REAL)stroke, UnitPixel, &pen);
+    if (status == Ok)
+        status = GdipSetPenStartCap(pen, LineCapRound);
+    if (status == Ok)
+        status = GdipSetPenEndCap(pen, LineCapRound);
+    if (status == Ok)
+        status = GdipSetPenLineJoin(pen, LineJoinRound);
+    if (status == Ok)
+        status = GdipDrawBezier(graphics, pen,
+                                (REAL)(left - bounds.left), (REAL)(base - bounds.top),
+                                (REAL)(left + span / 3 - bounds.left), (REAL)(base + direction * control - bounds.top),
+                                (REAL)(right - span / 3 - bounds.left), (REAL)(base + direction * control - bounds.top),
+                                (REAL)(right - bounds.left), (REAL)(base - bounds.top));
+    if (status == Ok)
+        status = GdipFlush(graphics, FlushIntentionSync);
+    if (pen)
+        GdipDeletePen(pen);
+    if (graphics)
+        GdipDeleteGraphics(graphics);
+    if (bitmap)
+        GdipDisposeImage((GpImage *)bitmap);
+    if (status != Ok) {
+        img_destroy(&image);
+        return false;
+    }
+    rack_rope_image = image;
+    rack_rope_image_rect = bounds;
+    return true;
+}
+
+static void rack_rope_cache_update(int width, int height, int dpi)
+{
+    if (rack_rope_cache_attempted && rack_rope_cache_width == width &&
+        rack_rope_cache_height == height && rack_rope_cache_dpi == dpi &&
+        rack_rope_cache_bottom == P.rack_bottom)
+        return;
+    img_destroy(&rack_rope_image);
+    rack_rope_cache_valid = false;
+    rack_rope_cache_attempted = true;
+    rack_rope_cache_width = width;
+    rack_rope_cache_height = height;
+    rack_rope_cache_dpi = dpi;
+    rack_rope_cache_bottom = P.rack_bottom;
+    rack_rope_cache_valid = rack_rope_render(width, height);
+}
+
+static uint32_t rack_over(uint32_t foreground, uint32_t background)
+{
+    unsigned alpha = foreground >> 24;
+    unsigned inverse = 255u - alpha;
+    return (alpha + (((background >> 24) * inverse + 127u) / 255u)) << 24 |
+           (((foreground >> 16) & 255u) + (((background >> 16) & 255u) * inverse + 127u) / 255u) << 16 |
+           (((foreground >> 8) & 255u) + (((background >> 8) & 255u) * inverse + 127u) / 255u) << 8 |
+           ((foreground & 255u) + ((background & 255u) * inverse + 127u) / 255u);
+}
+
 
 static void rack_box(HDC dc, RECT r, COLORREF fill, COLORREF edge, int radius)
 {
@@ -756,9 +875,10 @@ static void rack_paint(HWND h)
         DeleteObject(P.rack_rope_pen);
         LOGBRUSH rope_brush = {BS_SOLID, RGB(190, 204, 222), 0};
         P.rack_rope_pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND,
-                                       rack_px(1), &rope_brush, 0, NULL);
+                                       rack_px(2), &rope_brush, 0, NULL);
         P.rack_dpi = dpi;
     }
+    rack_rope_cache_update(rc.right, rc.bottom, dpi);
 
     int saved = SaveDC(dc);
     if (!saved) {
@@ -789,7 +909,8 @@ static void rack_paint(HWND h)
 
     int count = rack_count(), slots = rack_visible_slots();
     ULONGLONG now = GetTickCount64();
-    rack_rope_stroke(dc, rc.right, 0, RGB(190, 204, 222));
+    if (!rack_rope_cache_valid)
+        rack_rope_stroke(dc, rc.right, 0, RGB(190, 204, 222));
 
     if (!count) {
         int cx = rc.right / 2, cy = rack_px(96);
@@ -914,10 +1035,18 @@ static void rack_paint(HWND h)
                     blue = color & 255u;
                 }
             }
-            out[x] = ((covered * 255u + samples / 2u) / samples << 24) |
-                     ((red + samples / 2u) / samples << 16) |
-                     ((green + samples / 2u) / samples << 8) |
-                     ((blue + samples / 2u) / samples);
+            uint32_t pixel = ((covered * 255u + samples / 2u) / samples << 24) |
+                             ((red + samples / 2u) / samples << 16) |
+                             ((green + samples / 2u) / samples << 8) |
+                             ((blue + samples / 2u) / samples);
+            if (rack_rope_cache_valid && x >= rack_rope_image_rect.left && x < rack_rope_image_rect.right &&
+                y >= rack_rope_image_rect.top && y < rack_rope_image_rect.bottom) {
+                const uint32_t *rope = rack_rope_image.px +
+                                       (size_t)(y - rack_rope_image_rect.top) * rack_rope_image.w +
+                                       (x - rack_rope_image_rect.left);
+                pixel = rack_over(pixel, *rope);
+            }
+            out[x] = pixel;
         }
     }
 
@@ -1131,6 +1260,13 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         P.rack = P.rack_down = NULL;
         DeleteObject(P.rack_rope_pen);
         P.rack_rope_pen = NULL;
+        img_destroy(&rack_rope_image);
+        rack_rope_cache_valid = rack_rope_cache_attempted = false;
+        rack_rope_cache_width = rack_rope_cache_height = rack_rope_cache_dpi = 0;
+        if (rack_gdiplus_started)
+            GdiplusShutdown(rack_gdiplus_token);
+        rack_gdiplus_started = rack_gdiplus_attempted = false;
+        rack_gdiplus_token = 0;
         img_destroy(&P.rack_img);
         img_destroy(&rack_supersample);
         DeleteObject(P.rack_font);

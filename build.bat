@@ -117,7 +117,7 @@ gcc %CF% -Wl,--subsystem,windows -o build\SnapRail.exe src\start.S src\app\main.
  src\scroll\scroll_thumb.S src\scroll\scroll_hash.S ^
  src\app\config.c src\app\settings.c src\app\update.c src\app\uninstall.c src\app\util.c src\app\ipc.c src\app\lang.c src\app\crt.c ^
  src\ocr\ocr.c src\ocr\ocr_ui.c src\ocr\ocr_table.c src\ocr\ocr_get.c src\translate\translate.c src\formula\formula.c src\formula\formula_get.c src\formula\formula_ui.c src\formula\formula_preview.c src\scroll\scroll.c src\overlay\snap.c %OBJ%\SnapRail.res ^
- %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -ldwmapi -limm32 -luuid -lole32 -lshell32 -lshlwapi -lgcc || exit /b 1
+%APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lgdiplus -ldwmapi -limm32 -luuid -lole32 -lshell32 -lshlwapi -lgcc || exit /b 1
 gcc %CF% -DCONSOLE -Wl,--subsystem,console -o build\SnapRail.com src\start.S src\app\cli.c src\app\update.c src\app\util.c ^
  src\app\ipc.c src\app\lang.c src\app\crt.c %OBJ%\cli.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lgcc || exit /b 1
 
