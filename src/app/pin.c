@@ -23,6 +23,7 @@
 #define RACK_EDGE_MS 120
 #define RACK_HIDE_MS 500
 #define RACK_ANIM_MS 180
+#define RACK_NAV_MS 220
 #define RACK_PEEK_MS 2500
 #define RACK_SWAY_MS 560
 #define RACK_SHIFT_MS 180
@@ -81,6 +82,8 @@ static struct {
     int rack_width, rack_height, rack_current_y, rack_anim_from;
     ULONGLONG rack_edge_since, rack_away_since, rack_peek_until, rack_anim_start;
     bool rack_revealed, rack_global_hidden, rack_drag_reveal;
+    float rack_scroll_from, rack_scroll_to;
+    ULONGLONG rack_scroll_start;
 } P;
 
 /* Paint while cloaked. WM_PAINT can finish before DWM picks up the GDI
@@ -199,12 +202,6 @@ static int rack_visible_slots(void)
     return MINI(rack_slots(), MAXI(0, rack_count() - P.rack_first));
 }
 
-static int rack_slot_center(int slot, int width)
-{
-    int visible = MAXI(1, rack_visible_slots());
-    int span = rack_px((visible - 1) * RACK_STEP);
-    return (width - span) / 2 + rack_px(slot * RACK_STEP);
-}
 
 static void rack_card_size(Pin *p, int *width, int *height)
 {
@@ -288,30 +285,80 @@ static int rack_entry_offset(Pin *p, ULONGLONG now)
     return (int)lroundf(direction * (1.f - eased) * rack_px(RACK_ENTRY_DISTANCE));
 }
 
-static RECT rack_card_rect_at(int slot, RECT client, ULONGLONG now, int extra_x)
+static float rack_scroll_position(ULONGLONG now)
 {
-    int index = P.rack_first + slot;
+    if (!P.rack_scroll_start)
+        return (float)P.rack_first;
+    ULONGLONG elapsed = now - P.rack_scroll_start;
+    if (elapsed >= RACK_NAV_MS)
+        return P.rack_scroll_to;
+    float t = (float)elapsed / RACK_NAV_MS;
+    t = t * t * (3.f - 2.f * t);
+    return P.rack_scroll_from + (P.rack_scroll_to - P.rack_scroll_from) * t;
+}
+/* Navigation positions are clamped nonnegative, so integer conversion is floor. */
+static int rack_scroll_first(float position)
+{
+    return MAXI(0, (int)position);
+}
+
+static int rack_scroll_last(float position, int count)
+{
+    int whole = (int)position;
+    int end = whole + (position > (float)whole);
+    return MINI(count - 1, end + rack_slots() - 1);
+}
+
+
+static RECT rack_card_rect_index(int index, RECT client, ULONGLONG now, int extra_x)
+{
     Pin *p = index >= 0 && index < P.rack_count ? P.rack_items[index] : NULL;
     int width, height;
     rack_card_size(p, &width, &height);
-    int center = rack_slot_center(slot, client.right) + rack_sway_offset(p, now) +
-                 rack_shift_offset(p, now) + extra_x;
+    int visible = MINI(rack_slots(), rack_count());
+    int span = rack_px((visible - 1) * RACK_STEP);
+    float position = rack_scroll_position(now);
+    int center = (client.right - span) / 2 + (int)lroundf((index - position) * rack_px(RACK_STEP)) +
+                 rack_sway_offset(p, now) + rack_shift_offset(p, now) + extra_x;
     int rope = rack_rope_y(center, client.right);
     int top = (P.rack_bottom ? rope - rack_px(RACK_PIN_OFFSET) - height
                              : rope + rack_px(RACK_PIN_OFFSET)) + rack_entry_offset(p, now);
     return (RECT){center - width / 2, top, center - width / 2 + width, top + height};
 }
 
-static RECT rack_card_rect(int slot, RECT client)
+static RECT rack_card_rect_at(int slot, RECT client, ULONGLONG now, int extra_x)
 {
-    return rack_card_rect_at(slot, client, GetTickCount64(), 0);
+    return rack_card_rect_index(P.rack_first + slot, client, now, extra_x);
 }
+
+static void rack_scroll_to(int first)
+{
+    int target = CLAMPI(first, 0, MAXI(0, rack_count() - rack_slots()));
+    ULONGLONG now = GetTickCount64();
+    float current = rack_scroll_position(now);
+    P.rack_first = target;
+    if (fabsf(current - target) < 0.001f) {
+        P.rack_scroll_start = 0;
+        P.rack_scroll_from = P.rack_scroll_to = (float)target;
+        return;
+    }
+    P.rack_scroll_from = current;
+    P.rack_scroll_to = (float)target;
+    P.rack_scroll_start = now;
+}
+
 
 static void rack_refresh(void)
 {
     if (!P.rack)
         return;
     P.rack_first = CLAMPI(P.rack_first, 0, MAXI(0, rack_count() - rack_slots()));
+    if (P.rack_scroll_start && P.rack_scroll_to != (float)P.rack_first) {
+        ULONGLONG now = GetTickCount64();
+        P.rack_scroll_from = rack_scroll_position(now);
+        P.rack_scroll_to = (float)P.rack_first;
+        P.rack_scroll_start = now;
+    }
     InvalidateRect(P.rack, NULL, FALSE);
 }
 
@@ -327,7 +374,7 @@ static RECT rack_button(int i)
     return (RECT){x, row_y, x + rack_px(28), row_y + rack_px(28)};
 }
 
-/* 0..2: header buttons; 3 onward: thumbnail slots; -1: background. */
+/* 0..2: header buttons; index + 3: cards; -1: background. */
 static int rack_target(POINT pt)
 {
     RECT r;
@@ -339,11 +386,15 @@ static int rack_target(POINT pt)
         if (rect_has(&b, pt.x, pt.y))
             return i;
     }
-    int slots = rack_visible_slots();
-    for (int slot = 0; slot < slots; slot++) {
-        RECT card = rack_card_rect(slot, r);
+    ULONGLONG now = GetTickCount64();
+    float position = rack_scroll_position(now);
+    int first = P.rack_scroll_start ? rack_scroll_first(position) : P.rack_first;
+    int last = P.rack_scroll_start ? rack_scroll_last(position, rack_count())
+                                   : P.rack_first + rack_visible_slots() - 1;
+    for (int index = first; index <= last; index++) {
+        RECT card = rack_card_rect_index(index, r, now, 0);
         if (rect_has(&card, pt.x, pt.y))
-            return slot + 3;
+            return index + 3;
     }
     return -1;
 }
@@ -358,8 +409,7 @@ static void rack_invalidate_target(HWND h, int target)
     } else {
         RECT client;
         GetClientRect(h, &client);
-        int slot = target - 3;
-        r = rack_card_rect(slot, client);
+        r = rack_card_rect_index(target - 3, client, GetTickCount64(), 0);
     }
     InvalidateRect(h, &r, FALSE);
 }
@@ -371,7 +421,7 @@ static Pin *rack_hit(POINT pt)
     int target = rack_target(pt);
     if (target < 3)
         return NULL;
-    return rack_at(P.rack_first + target - 3);
+    return rack_at(target - 3);
 }
 
 static void rack_restore(Pin *p);
@@ -534,7 +584,10 @@ static void rack_pass_through(bool pass)
 
 static void rack_sway_update(ULONGLONG now)
 {
-    bool active = false, have_dirty = false;
+    bool navigation = P.rack_scroll_start != 0;
+    if (navigation && now - P.rack_scroll_start >= RACK_NAV_MS)
+        P.rack_scroll_start = 0;
+    bool active = navigation, have_dirty = false;
     RECT client = {0}, dirty = {0};
     bool have_client = GetClientRect(P.rack, &client) && client.right > 0 && client.bottom > 0;
     int slots = rack_visible_slots();
@@ -584,7 +637,9 @@ static void rack_sway_update(ULONGLONG now)
             p->rack_shift_px = 0.f;
         }
     }
-    if (active) {
+    if (navigation) {
+        InvalidateRect(P.rack, NULL, FALSE);
+    } else if (active) {
         RECT clipped = dirty;
         if (have_dirty && have_client && clipped.right > clipped.left && clipped.bottom > clipped.top &&
             IntersectRect(&clipped, &dirty, &client))
@@ -925,17 +980,20 @@ static void rack_paint(HWND h)
     } else {
         SetStretchBltMode(dc, HALFTONE);
         SetBrushOrgEx(dc, 0, 0, NULL);
-        for (int slot = 0; slot < slots; slot++) {
-            int index = P.rack_first + slot;
+        float position = rack_scroll_position(now);
+        int first = P.rack_scroll_start ? rack_scroll_first(position) : P.rack_first;
+        int last = P.rack_scroll_start ? rack_scroll_last(position, count)
+                                       : P.rack_first + slots - 1;
+        for (int index = first; index <= last; index++) {
             Pin *p = P.rack_items[index];
-            RECT card = rack_card_rect_at(slot, rc, now, 0);
+            RECT card = rack_card_rect_index(index, rc, now, 0);
             RECT damage = card, overlap;
             InflateRect(&damage, rack_px(4), rack_px(RACK_PIN_OFFSET + RACK_ROPE_SAG + RACK_ENTRY_DISTANCE + 4));
             if (!IntersectRect(&overlap, &damage, &dirty))
                 continue;
             int cx = (card.left + card.right) / 2;
             bool selected = index == P.rack_selected;
-            bool hot = P.rack_hover == slot + 3, pressed = hot && P.rack_pressed == slot + 3;
+            bool hot = P.rack_hover == index + 3, pressed = hot && P.rack_pressed == index + 3;
             int rope = rack_rope_y(cx, rc.right);
             int edge = P.rack_bottom ? card.bottom : card.top;
 
@@ -1187,7 +1245,7 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             if (button == 2)
                 rack_dismiss();
             else
-                P.rack_first += button == 0 ? -rack_slots() : rack_slots();
+                rack_scroll_to(P.rack_first + (button == 0 ? -rack_slots() : rack_slots()));
         } else if (pressed >= 3 && button >= 3) {
             Pin *from = pin_of(down), *to = rack_hit(pt);
             if (reorder && from && to && from != to) {
@@ -1210,7 +1268,7 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         InvalidateRect(h, NULL, FALSE);
         return 0;
     case WM_MOUSEWHEEL:
-        P.rack_first += GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1;
+        rack_scroll_to(P.rack_first + (GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1));
         rack_refresh();
         return 0;
     case WM_DPICHANGED:
@@ -1240,7 +1298,7 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             if (wp == VK_RIGHT) P.rack_selected = MINI(count - 1, P.rack_selected + 1);
             if (wp == VK_HOME) P.rack_selected = 0;
             if (wp == VK_END) P.rack_selected = count - 1;
-            P.rack_first = CLAMPI(P.rack_selected, 0, MAXI(0, count - rack_slots()));
+            rack_scroll_to(CLAMPI(P.rack_selected, 0, MAXI(0, count - rack_slots())));
             rack_refresh();
         } else if ((wp == VK_RETURN || wp == VK_DELETE) && P.rack_selected >= 0) {
             Pin *p = rack_at(P.rack_selected);
@@ -1274,6 +1332,8 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         P.rack_font = P.rack_hint = NULL;
         P.rack_dpi = 0;
         P.rack_hover = P.rack_pressed = -1;
+        P.rack_scroll_start = 0;
+        P.rack_scroll_from = P.rack_scroll_to = 0.f;
         P.rack_tracking = false;
         P.rack_open = P.rack_revealed = P.rack_global_hidden = false;
         P.rack_first = 0;
