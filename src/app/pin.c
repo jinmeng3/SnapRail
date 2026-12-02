@@ -31,6 +31,8 @@
 #define WM_APP_OUTLINE (WM_APP + 7)
 enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_RESET, CM_TOP_ALL, CM_TOP, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS, CM_RACK, CM_STORE };
 enum { RACK_PAD = 16, RACK_STEP = 190, RACK_CARD_MAX_W = 164, RACK_CARD_MAX_H = 98, RACK_CARD_FRAME = 4, RACK_PIN_OFFSET = 10, RACK_ENTRY_DISTANCE = 22, RACK_ROPE_TOP = 50, RACK_ROPE_SAG = 12 };
+enum { RACK_STYLE_CLASSIC, RACK_STYLE_POLAROID, RACK_STYLE_FILMSTRIP };
+enum { RACK_MENU_RESTORE = 1, RACK_MENU_CLOSE, RACK_MENU_CLASSIC, RACK_MENU_POLAROID, RACK_MENU_FILMSTRIP };
 typedef struct Pin {
     HWND hwnd; /* NULL: the window is gone, a save still holds the picture */
     Img img;
@@ -41,6 +43,7 @@ typedef struct Pin {
     POINT drag_pt, win_pt;
     bool stored;
     int rack_index;
+    int rack_style;
     RECT restore_rect; /* bounds before dragging or storing; zoom and opacity stay intact */
     Img thumb;
     ULONGLONG rack_sway_start;
@@ -203,15 +206,26 @@ static int rack_visible_slots(void)
 }
 
 
+static void rack_card_insets(Pin *p, int *left, int *top, int *right, int *bottom)
+{
+    int frame = rack_px(RACK_CARD_FRAME);
+    *left = *top = *right = *bottom = frame;
+    if (p && p->rack_style == RACK_STYLE_POLAROID)
+        *bottom += rack_px(12);
+    else if (p && p->rack_style == RACK_STYLE_FILMSTRIP) {
+        *left += rack_px(6);
+        *right += rack_px(6);
+    }
+}
+
 static void rack_card_size(Pin *p, int *width, int *height)
 {
-    if (!p || p->thumb.w < 1 || p->thumb.h < 1) {
-        *width = rack_px(RACK_CARD_MAX_W + 2 * RACK_CARD_FRAME);
-        *height = rack_px(RACK_CARD_MAX_H + 2 * RACK_CARD_FRAME);
-        return;
-    }
-    *width = p->thumb.w + rack_px(2 * RACK_CARD_FRAME);
-    *height = p->thumb.h + rack_px(2 * RACK_CARD_FRAME);
+    int left, top, right, bottom;
+    rack_card_insets(p, &left, &top, &right, &bottom);
+    int photo_w = p && p->thumb.w > 0 ? p->thumb.w : rack_px(RACK_CARD_MAX_W);
+    int photo_h = p && p->thumb.h > 0 ? p->thumb.h : rack_px(RACK_CARD_MAX_H);
+    *width = photo_w + left + right;
+    *height = photo_h + top + bottom;
 }
 
 static void rack_rope_bounds(int width, int *left, int *right)
@@ -475,17 +489,26 @@ static void rack_context(Pin *p, POINT at)
     HMENU menu = CreatePopupMenu();
     if (!menu)
         return;
-    AppendMenuW(menu, MF_STRING, 1, T(RACK_RESTORE));
-    AppendMenuW(menu, MF_STRING, 2, T(RACK_CLOSE_ONE));
+    AppendMenuW(menu, MF_STRING, RACK_MENU_RESTORE, T(RACK_RESTORE));
+    AppendMenuW(menu, MF_STRING, RACK_MENU_CLOSE, T(RACK_CLOSE_ONE));
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING | (p->rack_style == RACK_STYLE_CLASSIC ? MF_CHECKED : 0), RACK_MENU_CLASSIC,
+                T(RACK_CARD_CLASSIC));
+    AppendMenuW(menu, MF_STRING | (p->rack_style == RACK_STYLE_POLAROID ? MF_CHECKED : 0), RACK_MENU_POLAROID,
+                T(RACK_CARD_POLAROID));
+    AppendMenuW(menu, MF_STRING | (p->rack_style == RACK_STYLE_FILMSTRIP ? MF_CHECKED : 0), RACK_MENU_FILMSTRIP,
+                T(RACK_CARD_FILMSTRIP));
     HWND hwnd = p->hwnd;
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, P.rack, NULL);
     DestroyMenu(menu);
     if (!IsWindow(hwnd) || pin_of(hwnd) != p)
         return;
-    if (cmd == 1)
+    if (cmd == RACK_MENU_RESTORE)
         rack_restore(p);
-    else if (cmd == 2)
+    else if (cmd == RACK_MENU_CLOSE)
         DestroyWindow(hwnd);
+    else if (cmd >= RACK_MENU_CLASSIC && cmd <= RACK_MENU_FILMSTRIP)
+        p->rack_style = cmd - RACK_MENU_CLASSIC;
 }
 
 static void rack_restore(Pin *p)
@@ -997,17 +1020,38 @@ static void rack_paint(HWND h)
             int rope = rack_rope_y(cx, rc.right);
             int edge = P.rack_bottom ? card.bottom : card.top;
 
-            COLORREF bg = pressed ? RGB(248, 250, 255) : RGB(255, 255, 255);
-            COLORREF border = selected || hot ? RGB(104, 143, 224) : RGB(255, 255, 255);
+            COLORREF bg = RGB(255, 255, 255), border = RGB(255, 255, 255);
+            COLORREF shadow_color = RGB(190, 198, 211);
+            int card_radius = 8, photo_radius = 6;
+            if (p->rack_style == RACK_STYLE_POLAROID) {
+                bg = RGB(250, 248, 241);
+                border = RGB(226, 218, 201);
+                shadow_color = RGB(185, 178, 164);
+                card_radius = 4;
+                photo_radius = 2;
+            } else if (p->rack_style == RACK_STYLE_FILMSTRIP) {
+                bg = RGB(42, 46, 55);
+                border = RGB(76, 84, 98);
+                shadow_color = RGB(135, 141, 153);
+                card_radius = 5;
+                photo_radius = 2;
+            }
+            if (pressed)
+                bg = p->rack_style == RACK_STYLE_FILMSTRIP ? RGB(55, 61, 73)
+                     : p->rack_style == RACK_STYLE_POLAROID ? RGB(255, 252, 246) : RGB(248, 250, 255);
+            if (selected || hot)
+                border = RGB(104, 143, 224);
             RECT shadow = {card.left + rack_px(2), card.top + rack_px(3), card.right + rack_px(2), card.bottom + rack_px(3)};
-            rack_box(dc, shadow, RGB(190, 198, 211), RGB(190, 198, 211), 8);
-            rack_box(dc, card, bg, border, 8);
-            RECT photo = {card.left + rack_px(RACK_CARD_FRAME), card.top + rack_px(RACK_CARD_FRAME),
-                          card.right - rack_px(RACK_CARD_FRAME), card.bottom - rack_px(RACK_CARD_FRAME)};
+            rack_box(dc, shadow, shadow_color, shadow_color, card_radius);
+            rack_box(dc, card, bg, border, card_radius);
+            int inset_left, inset_top, inset_right, inset_bottom;
+            rack_card_insets(p, &inset_left, &inset_top, &inset_right, &inset_bottom);
+            RECT photo = {card.left + inset_left, card.top + inset_top,
+                          card.right - inset_right, card.bottom - inset_bottom};
             int photo_state = SaveDC(dc);
             HRGN photo_clip = photo_state ? CreateRoundRectRgn(photo.left * scale, photo.top * scale,
                                                                photo.right * scale, photo.bottom * scale,
-                                                               rack_px(6) * scale, rack_px(6) * scale) : NULL;
+                                                               rack_px(photo_radius) * scale, rack_px(photo_radius) * scale) : NULL;
             if (photo_clip)
                 SelectClipRgn(dc, photo_clip);
             StretchBlt(dc, photo.left, photo.top, photo.right - photo.left, photo.bottom - photo.top,
@@ -1016,6 +1060,16 @@ static void rack_paint(HWND h)
                 RestoreDC(dc, photo_state);
             if (photo_clip)
                 DeleteObject(photo_clip);
+            if (p->rack_style == RACK_STYLE_FILMSTRIP) {
+                int hole_w = rack_px(4), hole_h = rack_px(5), hole_step = rack_px(12);
+                for (int y = card.top + rack_px(8); y + hole_h < card.bottom - rack_px(4); y += hole_step) {
+                    RECT hole = {card.left + rack_px(3), y, card.left + rack_px(3) + hole_w, y + hole_h};
+                    rack_box(dc, hole, RGB(185, 192, 204), RGB(185, 192, 204), 2);
+                    hole.left = card.right - rack_px(3) - hole_w;
+                    hole.right = card.right - rack_px(3);
+                    rack_box(dc, hole, RGB(185, 192, 204), RGB(185, 192, 204), 2);
+                }
+            }
 
             RECT peg = {cx - rack_px(4), P.rack_bottom ? edge - rack_px(7) : rope - rack_px(3),
                         cx + rack_px(4), P.rack_bottom ? rope + rack_px(3) : edge + rack_px(7)};
@@ -1875,6 +1929,7 @@ bool pin_add(Img *img, int x, int y, bool at_cursor)
     memset(img, 0, sizeof *img);
     p->zoom = 1.f;
     p->alpha = 100;
+    p->rack_style = RACK_STYLE_CLASSIC;
     int w = p->img.w, h = p->img.h;
     if (at_cursor) {
         POINT c = {0, 0};

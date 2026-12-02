@@ -1020,6 +1020,9 @@ X(RACK_SETTINGS_HINT, "晾衣架会显示在当前显示器的工作区内。", 
 X(PM_STORE, "收纳到晾衣架\tCtrl+H", "收納到晾衣架\tCtrl+H", "Store on rack\tCtrl+H", "ラックに収納\tCtrl+H", "보관대에 넣기\tCtrl+H", "Ranger sur le porte-images\tCtrl+H", "In Ablage legen\tCtrl+H", "Guardar en el estante\tCtrl+H")
 X(RACK_RESTORE, "恢复贴图", "還原貼圖", "Restore pin", "ピンを復元", "이미지 복원", "Restaurer l’image", "Pin wiederherstellen", "Restaurar imagen")
 X(RACK_CLOSE_ONE, "关闭贴图", "關閉貼圖", "Close pin", "ピンを閉じる", "이미지 닫기", "Fermer l’image", "Pin schließen", "Cerrar imagen")
+X(RACK_CARD_CLASSIC, "经典相框", "經典相框", "Classic frame", "クラシックフレーム", "클래식 프레임", "Cadre classique", "Klassischer Rahmen", "Marco clásico")
+X(RACK_CARD_POLAROID, "拍立得", "拍立得", "Polaroid", "ポラロイド", "폴라로이드", "Polaroid", "Polaroid", "Polaroid")
+X(RACK_CARD_FILMSTRIP, "电影胶片", "電影膠片", "Film strip", "フィルム", "필름 스트립", "Pellicule", "Filmstreifen", "Tira de película")
 X(RACK_HELP, "拖动排序 · 右键管理", "拖動排序 · 右鍵管理", "Drag to reorder · Right-click for options", "ドラッグで並べ替え · 右クリックで管理", "끌어 정렬 · 우클릭하여 관리", "Glisser pour trier · clic droit pour gérer", "Ziehen zum Sortieren · Rechtsklick für Optionen", "Arrastra para ordenar · clic derecho para gestionar")
 
 /* ---- text recognition (ocr.c) ---- */
