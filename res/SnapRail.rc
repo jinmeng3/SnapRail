@@ -246,9 +246,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", FILE_DESC
-      VALUE "FileVersion", "1.5.1.11"
+      VALUE "FileVersion", "1.5.1.12"
       VALUE "ProductName", "SnapRail"
-      VALUE "ProductVersion", "1.5.1.11"
+      VALUE "ProductVersion", "1.5.1.12"
       VALUE "OriginalFilename", FILE_NAME
       VALUE "LegalCopyright", "MIT License"
     END

@@ -66,9 +66,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "SnapRail setup"
-      VALUE "FileVersion", "1.5.1.11"
+      VALUE "FileVersion", "1.5.1.12"
       VALUE "ProductName", "SnapRail"
-      VALUE "ProductVersion", "1.5.1.11"
+      VALUE "ProductVersion", "1.5.1.12"
       VALUE "OriginalFilename", "SnapRail_setup_amd64.exe"
       VALUE "LegalCopyright", "MIT License"
     END
