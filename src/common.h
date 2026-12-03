@@ -21,7 +21,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#define SNAPRAIL_VERSION L"1.5.1.12"
+#define SNAPRAIL_VERSION L"1.5.2.1"
 
 #define DAEMON_CLASS L"SnapRail.daemon"
 #define DAEMON_MUTEX L"Local\\SnapRail.daemon"
