@@ -90,7 +90,7 @@ void str_free(Str *s);
 /* ---- ipc.c (client side, shared by SnapRail.exe and SnapRail.com) ---------------- */
 HWND ipc_find(void);
 HWND ipc_find_dialog(const WCHAR *mark); /* the open dialog carrying that mark (settings.h), or NULL */
-void ipc_close(HWND w);                  /* tells a SnapRail window to close, with what is open in front of it */
+bool ipc_close(HWND w);                  /* tells a SnapRail window to close, with what is in front; false: it cannot be told */
 /* Run a command in the daemon. Returns its exit code, or -1 if it could not be reached. */
 int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply);
 
@@ -101,6 +101,9 @@ bool arg_eq(const WCHAR *a, const WCHAR *b); /* case-insensitive */
 /* DPI scale (1.0 = 96 dpi) of the monitor containing a screen point. */
 float dpi_scale_at(POINT pt);
 float dpi_scale_of(HMONITOR mon);
+/* Advanced color (HDR, or Windows 11's color management of an SDR display) active on the
+ * display with this GDI device name (\\.\DISPLAY1, up to 32 characters)? false if unknown. */
+bool advanced_color_on(const WCHAR *device);
 
 /* ---- Img: top-down 32bpp DIB section selected into its own memory DC ---- */
 typedef struct {

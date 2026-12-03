@@ -98,26 +98,44 @@ static bool delete_installer_file(const WCHAR *dir, const WCHAR *relative)
     return ok;
 }
 
-static bool close_wait(HWND w)
+static HANDLE close_wait(HWND w, bool daemon, bool *ok)
 {
-    if (!w) return true;
+    if (!w) return NULL;
     DWORD pid = 0;
     GetWindowThreadProcessId(w, &pid);
     HANDLE process = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : NULL;
-    DWORD open_error = process ? ERROR_SUCCESS : GetLastError();
-    ipc_close(w);
-    if (!process) return open_error == ERROR_INVALID_PARAMETER;
+    DWORD open_error = process ? ERROR_SUCCESS : pid ? GetLastError() : ERROR_INVALID_PARAMETER;
+    if (!ipc_close(w)) {
+        if (!daemon) {
+            if (!process && open_error != ERROR_INVALID_PARAMETER) *ok = false;
+            return process;
+        }
+        static const WCHAR quit[] = L"\x1F" L"quit";
+        COPYDATASTRUCT cd = {IPC_REQ, sizeof quit, (void *)quit};
+        SendMessageTimeoutW(w, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 5000, NULL);
+    }
+    if (!process) {
+        if (open_error != ERROR_INVALID_PARAMETER) *ok = false;
+        return NULL;
+    }
     DWORD result = WaitForSingleObject(process, 30000);
     CloseHandle(process);
-    return result == WAIT_OBJECT_0;
+    if (result != WAIT_OBJECT_0) *ok = false;
+    return NULL;
 }
 
 static bool close_apps(void)
 {
     bool ok = true;
-    if (!close_wait(ipc_find_dialog(SHORTCUTS_MARK))) ok = false;
-    if (!close_wait(ipc_find_dialog(SETTINGS_MARK))) ok = false;
-    if (!close_wait(FindWindowW(DAEMON_CLASS, NULL))) ok = false;
+    HANDLE helpers[] = {close_wait(ipc_find_dialog(SHORTCUTS_MARK), false, &ok),
+                        close_wait(ipc_find_dialog(SETTINGS_MARK), false, &ok)};
+    close_wait(FindWindowW(DAEMON_CLASS, NULL), true, &ok);
+    for (int i = 0; i < COUNTOF(helpers); i++) {
+        if (!helpers[i]) continue;
+        DWORD result = WaitForSingleObject(helpers[i], 30000);
+        CloseHandle(helpers[i]);
+        if (result != WAIT_OBJECT_0) ok = false;
+    }
     return ok;
 }
 

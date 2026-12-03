@@ -180,7 +180,11 @@ static void stop_running(void)
         CloseHandle(p);
         return;
     }
-    PostMessageW(d, WM_CLOSE, 0, 0);
+    if (!PostMessageW(d, WM_CLOSE, 0, 0)) {
+        static const WCHAR quit[] = L"\x1F" L"quit"; /* no folder, then the command */
+        COPYDATASTRUCT cd = {IPC_REQ, sizeof quit, (void *)quit};
+        SendMessageTimeoutW(d, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 5000, NULL);
+    }
     WaitForSingleObject(p, 5000);
     CloseHandle(p);
 }
