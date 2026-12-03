@@ -21,15 +21,20 @@ typedef struct {
     UpdState state;
     WCHAR tag[32]; /* e.g. "v1.0.1" */
 } UpdateResult;
+typedef enum {
+    UPDATE_DOWNLOAD_FAILED,
+    UPDATE_DOWNLOAD_FULL,
+    UPDATE_DOWNLOAD_PATCH,
+} UpdateDownloadResult;
 
 int version_cmp(const WCHAR *a, const WCHAR *b); /* compares every dot-separated numeric part */
 
 /* Blocking (a few seconds at most); call from a worker thread. */
 void update_check(UpdateResult *r);
 
-/* Download the installer of `tag` to %TEMP%. progress(percent, ctx) may be called
- * repeatedly with 0..100, or with -1 when the size is unknown. Blocking. */
-bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx);
+/* Prefer a base-version-matched, SHA-256-verified patch; fall back to the full installer.
+ * progress(percent, ctx) is called from the worker thread. Blocking. */
+UpdateDownloadResult update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx);
 
 /* GET https://host/path, following redirects; the body goes to sink piece by piece
  * (false from it ends the transfer). Each call receives Content-Length, or 0 if
@@ -42,7 +47,7 @@ bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWOR
  * contain SnapRail.com, so the shortcut target distinguishes them. */
 bool update_installed_copy(void);
 /* Build the downloaded setup command for an installed or portable directory update. */
-void update_setup_cmd(Str *cmd, const WCHAR *setup, bool portable);
+void update_setup_cmd(Str *cmd, const WCHAR *setup, bool portable, bool patch);
 
 /* `SnapRail.exe --update-check`: if a newer release exists, tell the background process. */
 int update_check_main(void);

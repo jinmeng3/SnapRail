@@ -35,7 +35,7 @@ typedef HRESULT(WINAPI *PFN_DrawThemeParentBackground)(HWND, HDC, const RECT *);
 
 #define WM_APP_UPD_CHECKED (WM_APP + 20)  /* wParam = UpdState */
 #define WM_APP_UPD_PROGRESS (WM_APP + 21) /* wParam = percent, or -1 when the size is unknown */
-#define WM_APP_UPD_FETCHED (WM_APP + 22)  /* wParam = downloaded */
+#define WM_APP_UPD_FETCHED (WM_APP + 22)  /* wParam = UpdateDownloadResult */
 #define WM_APP_UPD_DONE (WM_APP + 23)     /* wParam = installer exit code */
 #define WM_APP_SHOW_PAGE (WM_APP + 24)    /* wParam = page, lParam = begin its download; from a second `--settings <page>` */
 #define WM_APP_OCR_PROGRESS (WM_APP + 25) /* wParam = percent */
@@ -922,8 +922,8 @@ static void fetch_progress(int pct, void *ctx)
 static DWORD WINAPI fetch_thread(void *p)
 {
     (void)p;
-    bool ok = update_download(S.tag, S.setup, COUNTOF(S.setup), fetch_progress, NULL);
-    PostMessageW(S.dlg, WM_APP_UPD_FETCHED, ok, 0);
+    UpdateDownloadResult result = update_download(S.tag, S.setup, COUNTOF(S.setup), fetch_progress, NULL);
+    PostMessageW(S.dlg, WM_APP_UPD_FETCHED, result, 0);
     return 0;
 }
 
@@ -972,9 +972,9 @@ static void upd_install(void)
     }
 }
 
-static void upd_fetched(bool ok)
+static void upd_fetched(UpdateDownloadResult result)
 {
-    if (!ok) {
+    if (result == UPDATE_DOWNLOAD_FAILED) {
         S.busy = false;
         upd_status(T(U_DOWNLOAD_FAILED));
         upd_buttons(true, true);
@@ -982,7 +982,7 @@ static void upd_fetched(bool ok)
     }
     upd_status(T(U_INSTALLING));
     Str cmd = {0};
-    update_setup_cmd(&cmd, S.setup, S.portable);
+    update_setup_cmd(&cmd, S.setup, S.portable, result == UPDATE_DOWNLOAD_PATCH);
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
     HANDLE t = NULL;
@@ -1710,7 +1710,7 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return TRUE;
     }
     case WM_APP_UPD_FETCHED:
-        upd_fetched(wp != 0);
+        upd_fetched((UpdateDownloadResult)wp);
         return TRUE;
     case WM_APP_UPD_DONE:
         upd_done((DWORD)wp);

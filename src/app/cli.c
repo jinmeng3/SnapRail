@@ -129,9 +129,10 @@ static int cmd_update(int ac, WCHAR **av, bool json)
         if (!json)
             print(T(DOWNLOADING), false);
         code = EXIT_FAIL;
-        if (update_download(r.tag, setup, MAX_PATH, NULL, NULL)) {
+        UpdateDownloadResult download = update_download(r.tag, setup, MAX_PATH, NULL, NULL);
+        if (download != UPDATE_DOWNLOAD_FAILED) {
             Str cmd = {0};
-            update_setup_cmd(&cmd, setup, portable_copy);
+            update_setup_cmd(&cmd, setup, portable_copy, download == UPDATE_DOWNLOAD_PATCH);
             STARTUPINFOW si = {sizeof si};
             PROCESS_INFORMATION pi;
             if (cmd.p && CreateProcessW(setup, cmd.p, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {

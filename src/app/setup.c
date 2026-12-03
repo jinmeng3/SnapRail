@@ -28,6 +28,9 @@
 #include "resource.h"
 #include <shlobj.h>
 #include <shobjidl.h>
+#ifdef SETUP_PATCH
+#include "setup_patch_version.h"
+#endif
 
 static struct {
     WCHAR dir[MAX_PATH], exe[MAX_PATH];
@@ -344,14 +347,22 @@ static bool install(int autostart, bool ocr, bool portable_update)
     int count = (int)COUNTOF(kFiles);
     bool update_file[COUNTOF(kFiles)], swapped[COUNTOF(kFiles)] = {0};
     for (int i = 0; i < count; i++) {
+#ifdef SETUP_PATCH
+        update_file[i] = FindResourceW(NULL, MAKEINTRESOURCEW(kFiles[i].id), (LPCWSTR)RT_RCDATA) != NULL;
+        if (i == 0 && !update_file[i]) {
+            delete_new();
+            return false;
+        }
+#else
         update_file[i] = true;
+#endif
         if (portable_update && i > 0) {
             WCHAR path[MAX_PATH], tmp[MAX_PATH], old[MAX_PATH];
             if (!paths(i, path, tmp, old)) {
                 delete_new();
                 return false;
             }
-            update_file[i] = exists(path);
+            update_file[i] = update_file[i] && exists(path);
         }
         if (update_file[i] && !write_new(i)) {
             delete_new();
@@ -529,6 +540,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     int argc;
     WCHAR **argv = cmdline_split(GetCommandLineW(), &argc);
     bool silent = false, update = false, portable_update = false;
+#ifdef SETUP_PATCH
+    bool patch_update = false, patch_base = false;
+#endif
     const WCHAR *given = NULL;
     for (int i = 1; i < argc; i++) {
         if (arg_eq(argv[i], L"/S") || arg_eq(argv[i], L"-S"))
@@ -537,6 +551,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
             update = true;
         else if (arg_eq(argv[i], L"/portable-update") || arg_eq(argv[i], L"--portable-update"))
             portable_update = true;
+#ifdef SETUP_PATCH
+        else if (arg_eq(argv[i], L"/patch-update")) {
+            patch_update = true;
+            update = true;
+        } else if (arg_eq(argv[i], L"/patch-base=" PATCH_BASE_VERSION))
+            patch_base = true;
+#endif
         else if ((argv[i][0] == L'/' || argv[i][0] == L'-') && (argv[i][1] | 32) == L'd' && argv[i][2] == L'=')
             given = argv[i] + 3;
     }
@@ -551,6 +572,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
             return 1;
     }
     lang_init(join(ini, I.dir, L"SnapRail.ini") ? ini : L"");
+#ifdef SETUP_PATCH
+    if (!patch_update || !patch_base) {
+        MessageBoxW(NULL, T(S_FAILED), T(S_CAPTION), MB_OK | MB_ICONERROR);
+        return 1;
+    }
+#endif
     if (silent || update || portable_update)
         return install(update || portable_update || exists(I.exe) ? -1 : 1, false, portable_update) ? 0 : 1;
     return (int)lang_dialog_box(inst, IDD_SETUP, NULL, dlg_proc);
