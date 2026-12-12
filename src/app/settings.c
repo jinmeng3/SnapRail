@@ -61,6 +61,7 @@ static struct {
     int start_page;
     bool busy;       /* an update check, download or install is running */
     bool installing; /* the installer is swapping files: keep the window open */
+    bool closing;    /* finish or cancel workers before destroying their dialog */
     WCHAR tag[32];   /* newer release found by the check */
     WCHAR setup[MAX_PATH];
     bool reopen;     /* the language changed: show the window again, in that language */
@@ -74,6 +75,30 @@ static struct {
     WCHAR formula_model_dir[MAX_PATH * 2], formula_runtime_dir[MAX_PATH * 2];
     POINT at;        /* where it was */
 } S;
+
+static bool workers_busy(void)
+{
+    return S.busy || S.ocr_busy || S.qr_busy || S.formula_busy;
+}
+
+static void close_when_idle(void)
+{
+    if (S.closing && !workers_busy())
+        EndDialog(S.dlg, 0);
+}
+
+static void settings_close(void)
+{
+    if (S.installing || S.closing)
+        return;
+    S.closing = true;
+    InterlockedExchange(&S.ocr_cancel, 1);
+    InterlockedExchange(&S.qr_cancel, 1);
+    InterlockedExchange(&S.formula_cancel, 1);
+    if (workers_busy())
+        EnableWindow(S.dlg, FALSE);
+    close_when_idle();
+}
 
 /* ---- talking to the background process ------------------------------------ */
 
@@ -974,6 +999,13 @@ static void upd_install(void)
 
 static void upd_fetched(UpdateDownloadResult result)
 {
+    if (S.closing) {
+        if (result != UPDATE_DOWNLOAD_FAILED)
+            DeleteFileW(S.setup);
+        S.busy = false;
+        close_when_idle();
+        return;
+    }
     if (result == UPDATE_DOWNLOAD_FAILED) {
         S.busy = false;
         upd_status(T(U_DOWNLOAD_FAILED));
@@ -1010,7 +1042,7 @@ static void upd_done(DWORD code)
     DeleteFileW(S.setup);
     if (code == 0) {
         g_relaunch = true;
-        EndDialog(S.dlg, 0);
+        settings_close();
         return;
     }
     upd_status(T(U_INSTALL_FAILED));
@@ -1259,7 +1291,7 @@ static void page_command(HWND page, int id, int code, HWND ctl)
         int lang = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0) - 1; /* the first entry is LG_AUTO */
         if (code != CBN_SELCHANGE || lang == lang_choice())
             return;
-        if (S.busy || S.ocr_busy || S.qr_busy || S.formula_busy) /* a worker thread is about to report to this window */
+        if (workers_busy()) /* a worker thread is about to report to this window */
             SendMessageW(ctl, CB_SETCURSEL, (WPARAM)(lang_choice() + 1), 0);
         else
             set_language(lang);
@@ -1433,7 +1465,7 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             SendDlgItemMessageW(page, IDC_THEME, CB_SETCURSEL, (WPARAM)d.theme, 0);
             if (!S.portable && (autostart_on() || autostart_set(true))) /* on by default */
                 CheckDlgButton(page, IDC_AUTOSTART, BST_CHECKED);
-            if (lang_choice() != LG_AUTO && !S.busy && !S.ocr_busy) { /* as for the list of languages */
+            if (lang_choice() != LG_AUTO && !workers_busy()) { /* as for the list of languages */
                 set_language(LG_AUTO);
                 return;
             }
@@ -1699,6 +1731,7 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_APP_UPD_CHECKED:
         upd_checked((int)wp);
+        close_when_idle();
         return TRUE;
     case WM_APP_UPD_PROGRESS: {
         WCHAR t[48];
@@ -1726,7 +1759,7 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_APP_SHOW_PAGE:
-        if ((int)wp >= 0 && (int)wp < PG_COUNT) {
+        if (!S.closing && (int)wp >= 0 && (int)wp < PG_COUNT) {
             SendMessageW(S.tabs, TCM_SETCURSEL, wp, 0);
             select_page((int)wp);
             if ((int)wp == PG_UPDATE)
@@ -1751,6 +1784,7 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_APP_OCR_DONE:
         ocr_done((int)wp);
+        close_when_idle();
         return TRUE;
     case WM_APP_QR_PROGRESS:
         if ((int)wp < 0) {
@@ -1764,6 +1798,7 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return TRUE;
     case WM_APP_QR_DONE:
         qr_done((int)wp);
+        close_when_idle();
         return TRUE;
     case WM_APP_FORMULA_PROGRESS: {
         WCHAR t[48];
@@ -1774,27 +1809,17 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_APP_FORMULA_DONE:
         formula_done((int)wp);
+        close_when_idle();
         return TRUE;
     case WM_APP_SAVE_FAILED:
         MessageBoxW(h, T(O_WRITE_FAILED), T(SETTINGS_TITLE), MB_OK | MB_ICONWARNING);
         return TRUE;
     case WM_COMMAND:
-        if (LOWORD(wp) == IDCANCEL && !S.installing) {
-            if (S.qr_busy)
-                InterlockedExchange(&S.qr_cancel, 1);
-            if (S.formula_busy)
-                InterlockedExchange(&S.formula_cancel, 1);
-            EndDialog(h, 0);
-        }
+        if (LOWORD(wp) == IDCANCEL)
+            settings_close();
         return TRUE;
     case WM_CLOSE:
-        if (!S.installing) {
-            if (S.qr_busy)
-                InterlockedExchange(&S.qr_cancel, 1);
-            if (S.formula_busy)
-                InterlockedExchange(&S.formula_cancel, 1);
-            EndDialog(h, 0);
-        }
+        settings_close();
         return TRUE;
     }
     return FALSE;
@@ -1855,8 +1880,6 @@ int settings_main(HINSTANCE inst, const WCHAR *page)
         lang_dialog_box(inst, IDD_SETTINGS, NULL, main_proc);
         S.start_page = PG_GENERAL;
     } while (S.reopen);
-    if (S.busy && !S.installing && S.setup[0]) /* closed right after a download */
-        DeleteFileW(S.setup);
     if (g_relaunch) { /* show the new version: ask the new SnapRail to open this page */
         HWND d = NULL;
         for (int i = 0; i < 50 && !(d = ipc_find()); i++)

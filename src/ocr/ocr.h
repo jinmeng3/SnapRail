@@ -49,6 +49,7 @@ int qr_size_mb(void);
 void ocr_refresh(void);      /* look again whether it is (at start, after the preferences) */
 void ocr_capture(bool copy); /* a capture for its text, from a hotkey or the command line */
 void ocr_then(int mode);     /* WM_APP_OCR_THEN: its selection is made */
+bool ocr_panel_matches(const WCHAR *token); /* consume the current panel's copy request */
 void ocr_warm(void);   /* about to be asked: have the helper and the module ready */
 void ocr_panel(void);  /* the panel with the selection's text, beside it; again hides it */
 void ocr_follow(void); /* the selection may have changed: read it again */

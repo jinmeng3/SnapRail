@@ -1,6 +1,38 @@
 /* Small helpers shared by every module (and by the console client). */
-#include "common.h"
+#include "install.h"
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <stdarg.h>
+
+bool install_find_exe(WCHAR *exe)
+{
+    WCHAR programs[MAX_PATH], link[MAX_PATH];
+    const WCHAR suffix[] = L"\\" MENU_FOLDER L"\\" MENU_APP_LNK;
+    if (FAILED(SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, programs)) ||
+        lstrlenW(programs) + COUNTOF(suffix) > MAX_PATH)
+        return false;
+    wsprintfW(link, L"%s%s", programs, suffix);
+    if (GetFileAttributesW(link) == INVALID_FILE_ATTRIBUTES)
+        return false;
+
+    IShellLinkW *sl;
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl)))
+        return false;
+    IPersistFile *pf;
+    bool ok = false;
+    if (SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
+        ok = SUCCEEDED(IPersistFile_Load(pf, link, STGM_READ)) &&
+             IShellLinkW_GetPath(sl, exe, MAX_PATH, NULL, 0) == S_OK;
+        IPersistFile_Release(pf);
+    }
+    IShellLinkW_Release(sl);
+    if (!ok)
+        return false;
+    const WCHAR *name = wcsrchr(exe, L'\\');
+    DWORD attr = GetFileAttributesW(exe);
+    return name && arg_eq(name + 1, L"SnapRail.exe") &&
+           attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
 
 void *mem_alloc(size_t n)
 {
@@ -177,7 +209,7 @@ void str_add_quoted(Str *s, const WCHAR *a)
 /* A child that inherits the n handles h and no other: an inheritable handle that another thread has open
  * meanwhile, for a child of its own, would otherwise stay open as long as this one lives. */
 bool spawn_inheriting(const WCHAR *exe, WCHAR *cmd, const STARTUPINFOW *si, const HANDLE *h, int n,
-                      PROCESS_INFORMATION *pi)
+                      DWORD flags, PROCESS_INFORMATION *pi)
 {
     SIZE_T list[16], size = sizeof list; /* room for a list of one attribute */
     STARTUPINFOEXW x = {*si, (LPPROC_THREAD_ATTRIBUTE_LIST)list};
@@ -186,7 +218,8 @@ bool spawn_inheriting(const WCHAR *exe, WCHAR *cmd, const STARTUPINFOW *si, cons
         return false;
     bool ok = UpdateProcThreadAttribute(x.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, (void *)h,
                                         n * sizeof *h, NULL, NULL) &&
-              CreateProcessW(exe, cmd, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT, NULL, NULL, &x.StartupInfo, pi);
+              CreateProcessW(exe, cmd, NULL, NULL, TRUE, flags | EXTENDED_STARTUPINFO_PRESENT,
+                             NULL, NULL, &x.StartupInfo, pi);
     DeleteProcThreadAttributeList(x.lpAttributeList);
     return ok;
 }

@@ -64,7 +64,7 @@ extern void scroll_thumb_rows(uint32_t *dst, const uint32_t *canvas, int width, 
 extern void scroll_hash_rows(uint32_t *out, const uint32_t *pixels, int width, int height, int x0, int strip_width);
 
 static struct {
-    bool on, first, lost, full;
+    bool on, first, lost, busy;
     bool reading; /* the text panel shows the picture's text: nothing is added meanwhile */
     RECT rc; /* the region on the screen */
     int w, h;
@@ -182,7 +182,7 @@ static bool commit_to(void *base, size_t *committed, size_t need)
 }
 
 /* n rows of the frame, from row y, to the end of the canvas */
-static bool append(int y, int n)
+static bool append(int y, int n, const uint32_t *hash)
 {
     n = MINI(n, L.max_rows - L.rows);
     if (n <= 0)
@@ -199,9 +199,8 @@ static bool append(int y, int n)
     if (!commit_to(L.chash, &L.hash_committed, hashes))
         return false;
     memcpy(L.canvas + (size_t)L.rows * L.w, L.shot.px + (size_t)y * L.w, (size_t)n * row);
-    memcpy(L.chash + (size_t)L.rows * STRIPS, L.fhash + (size_t)y * STRIPS, (size_t)n * STRIPS * sizeof(uint32_t));
+    memcpy(L.chash + (size_t)L.rows * STRIPS, hash + (size_t)y * STRIPS, (size_t)n * STRIPS * sizeof(uint32_t));
     L.rows += n;
-    L.full = L.rows >= L.max_rows;
     return true;
 }
 
@@ -226,7 +225,7 @@ static bool grab(void)
     HDC scr = GetDC(NULL);
     if (!scr)
         return false;
-    BOOL ok = BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY | CAPTUREBLT);
+    BOOL ok = BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY | CAPTUREBLT) && GdiFlush();
     ReleaseDC(NULL, scr);
     return ok != 0;
 }
@@ -239,7 +238,7 @@ static void bar_text(WCHAR *t, int cap, uint32_t *color)
     if (L.lost) {
         lstrcpynW(t, T(LONG_LOST), cap);
         *color = ui_pal[P_WARN];
-    } else if (L.full) {
+    } else if (L.rows >= L.max_rows) {
         lstrcpynW(t, T(LONG_FULL), cap);
     } else if (L.rows <= L.h) {
         lstrcpynW(t, T(LONG_HINT), cap);
@@ -336,7 +335,7 @@ static int stitch_frame(void)
     hash_frame();
     if (L.first) {
         L.first = false;
-        if (!append(0, L.h))
+        if (!append(0, L.h, L.fhash))
             return STITCH_FAILED;
     } else if (!memcmp(L.fhash, L.phash, (size_t)L.h * STRIPS * sizeof(uint32_t))) {
         return STITCH_UNCHANGED;
@@ -348,15 +347,20 @@ static int stitch_frame(void)
             while (foot < L.h / 2 && !memcmp(L.fhash + (size_t)(L.h - 1 - foot) * STRIPS, L.phash + (size_t)(L.h - 1 - foot) * STRIPS,
                                              STRIPS * sizeof(uint32_t)))
                 foot++;
-            int keep = L.pos + L.h - foot;
-            if (foot && L.rows > keep && L.rows <= L.pos + L.h && keep > 0) { /* they were appended as if they belonged there */
-                L.rows = keep;
-                L.trows = MINI(L.trows, keep * L.tw / L.w);
+            int keep = L.pos + L.h - foot, rows = L.rows;
+            if (foot && rows > keep && rows <= L.pos + L.h && keep > 0)
+                rows = keep; /* the old frame's stationary footer was included */
+            if (at > rows) {
+                L.lost = true; /* there is a gap after removing the footer */
+            } else {
+                if (rows < L.rows) {
+                    L.rows = rows;
+                    L.trows = MINI(L.trows, rows * L.tw / L.w);
+                }
+                L.pos = at;
+                if (!append(L.rows - at, at + L.h - foot - L.rows, L.fhash))
+                    return STITCH_FAILED;
             }
-            L.pos = at;
-            if (at + L.h - foot > L.rows && L.rows - at >= 0 &&
-                !append(L.rows - at, at + L.h - foot - L.rows))
-                return STITCH_FAILED;
         }
     }
     uint32_t *t = L.fhash;
@@ -368,7 +372,7 @@ static int stitch_frame(void)
 static bool stitch_finish(void)
 {
     int rest = L.rows - L.pos;
-    return L.lost || rest < 0 || rest >= L.h || append(rest, L.h - rest);
+    return L.lost || rest < 0 || rest >= L.h || append(rest, L.h - rest, L.phash);
 }
 
 static void stitch_free(void)
@@ -392,7 +396,7 @@ static void stitch_free(void)
 static bool stitch_start(int w, int h)
 {
     L.w = w, L.h = h;
-    L.first = true, L.lost = L.full = false;
+    L.first = true, L.lost = false;
     L.rows = L.pos = 0, L.committed = L.hash_committed = 0;
     if (!scroll_canvas_budget(w, h, &L.max_rows))
         return false;
@@ -428,6 +432,8 @@ static void tick(void)
         long_end();
         return;
     }
+    if (L.busy)
+        return;
     if (L.reading) { /* until the text panel is closed */
         if (ocr_picture_shown())
             return;
@@ -570,8 +576,8 @@ static void long_end(void)
 }
 static void long_memory_fail(void)
 {
-    MessageBoxW(L.bar, T(NO_MEMORY), L"SnapRail", MB_OK | MB_ICONWARNING);
     long_end();
+    MessageBoxW(NULL, T(NO_MEMORY), L"SnapRail", MB_OK | MB_ICONWARNING);
 }
 
 
@@ -595,7 +601,6 @@ static void long_text(bool panel)
     }
     bool sent = ocr_picture(L.canvas, L.w, L.rows, beside, panel ? L.bar : NULL);
     L.rows = rows;
-    L.trows = MINI(L.trows, rows * L.tw / L.w);
     if (!sent && ocr_there) { /* the module is there, the picture could not be handed over: it stays */
         MessageBeep(MB_ICONWARNING);
         return;
@@ -615,15 +620,19 @@ void long_cancel(void) { long_end(); }
 /* a button of the bar, Enter (like its check mark) or Esc (like its cross) */
 static void long_done(int button)
 {
+    if (L.busy)
+        return;
+    unsigned mine = begun;
     if (button == BT_CLOSE && !L.first && L.rows) { /* a picture would be lost: the user may be asked first */
-        bool keys = !L.reading;
-        if (keys)
+        L.busy = true;
+        if (!L.reading)
             hotkeys(false); /* Esc and Enter are the question's while it shows */
         bool go = leave_ok(L.bar);
-        if (!L.on)
-            return; /* ended meanwhile: a capture began */
+        if (!L.on || mine != begun)
+            return;
+        L.busy = false;
         if (!go) {
-            if (keys && !L.reading)
+            if (!L.reading)
                 hotkeys(true);
             return;
         }
@@ -651,18 +660,27 @@ static void long_done(int button)
     bool done; /* false: the dialog was cancelled, or the pin or the copy failed */
     if (button == BT_SAVE) {
         WCHAR path[MAX_PATH * 2];
-        unsigned mine = begun;
-        for (HWND *w = &L.frame; w <= &L.view; w++)
-            if (*w)
-                ShowWindow(*w, SW_HIDE);
+        HWND windows[] = {L.frame, L.bar, L.view};
+        L.busy = true;
+        for (int i = 0; i < COUNTOF(windows); i++)
+            if (windows[i])
+                ShowWindow(windows[i], SW_HIDE);
         hotkeys(false); /* Enter and Esc are the dialog's now */
-        done = save_dialog(path, COUNTOF(path));
+        bool named = save_dialog(path, COUNTOF(path));
         if (!L.on || mine != begun)
-            return; /* ended while the dialog was open, maybe by a capture that began another */
-        if (done && !image_save(path, L.canvas, L.w, L.w, L.rows)) {
+            return;
+        done = named && image_save(path, L.canvas, L.w, L.w, L.rows);
+        if (named && !done) {
             MessageBoxW(NULL, T(OV_SAVE_FAILED), L"SnapRail", MB_OK | MB_ICONWARNING);
-            if (mine != begun)
+            if (!L.on || mine != begun)
                 return;
+        }
+        L.busy = false;
+        if (!done) {
+            for (int i = 0; i < COUNTOF(windows); i++)
+                if (windows[i])
+                    ShowWindow(windows[i], SW_SHOWNOACTIVATE);
+            hotkeys(true);
         }
     } else if (button == BT_PIN) {
         Img im;
@@ -676,15 +694,8 @@ static void long_done(int button)
     }
     if (!done) {
         L.rows = rows; /* the picture stays: on with the scrolling */
-        L.trows = MINI(L.trows, rows * L.tw / L.w);
-        if (button == BT_SAVE) {
-            for (HWND *w = &L.frame; w <= &L.view; w++)
-                if (*w)
-                    ShowWindow(*w, SW_SHOWNOACTIVATE);
-            hotkeys(true);
-        } else {
+        if (button != BT_SAVE)
             MessageBeep(MB_ICONWARNING);
-        }
         L.quiet = 0;
         SetTimer(L.bar, TIMER_GRAB, TICK_MS, NULL);
         return;
@@ -703,7 +714,7 @@ static void long_done(int button)
 }
 
 /* Called by the capture, which closes right after: the selection becomes the region. */
-void long_begin(void)
+bool long_begin(void)
 {
     long_end();
     begun++;
@@ -712,14 +723,14 @@ void long_begin(void)
     RECT rc = {sh->vx + sel->left, sh->vy + sel->top, sh->vx + sel->right, sh->vy + sel->bottom};
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
     if (w < 32 || h < 32)
-        return;
+        return false;
     POINT mid = {(rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2};
     L.rc = rc, L.s = dpi_scale_at(mid);
     L.hover = L.down = -1;
     L.on = true;
     if (!stitch_start(w, h)) {
         long_end();
-        return;
+        return false;
     }
 
     WNDCLASSW wc = {0};
@@ -737,9 +748,14 @@ void long_begin(void)
     L.frame = make(WS_EX_LAYERED | WS_EX_TRANSPARENT, rc.left - t, rc.top - t, w + 2 * t, h + 2 * t);
     if (L.frame) {
         HRGN ring = CreateRectRgn(0, 0, w + 2 * t, h + 2 * t), hole = CreateRectRgn(t, t, t + w, t + h);
-        CombineRgn(ring, ring, hole, RGN_DIFF);
+        bool ready = ring && hole && CombineRgn(ring, ring, hole, RGN_DIFF) != ERROR &&
+                     SetWindowRgn(L.frame, ring, FALSE);
         DeleteObject(hole);
-        SetWindowRgn(L.frame, ring, FALSE);
+        if (!ready) {
+            DeleteObject(ring);
+            DestroyWindow(L.frame);
+            L.frame = NULL;
+        }
     }
     /* the strip with the long picture: right of the region, else left of it, else none */
     int tw = CLAMPI(w / 5, px(90), px(180)), vx = rc.right + gap;
@@ -759,9 +775,10 @@ void long_begin(void)
     if (by + bh > mon->bottom)
         by = rc.top - gap - bh >= mon->top ? rc.top - gap - bh : rc.bottom - bh - px(6);
     L.bar = make(0, bx, by, bw, bh);
-    if (!L.bar || !img_create(&L.barimg, bw, bh)) {
+    /* The first frame is read once the capture window is off the screen. */
+    if (!L.bar || !img_create(&L.barimg, bw, bh) || !SetTimer(L.bar, TIMER_GRAB, 150, NULL)) {
         long_end();
-        return;
+        return false;
     }
     int round = 2; /* DWMWCP_ROUND, Windows 11; ignored before */
     DwmSetWindowAttribute(L.bar, 33, &round, sizeof round);
@@ -770,5 +787,5 @@ void long_begin(void)
     for (int i = 0; i < 3; i++)
         if (wnd[i])
             ShowWindow(wnd[i], SW_SHOWNOACTIVATE);
-    SetTimer(L.bar, TIMER_GRAB, 150, NULL); /* the first frame: once the capture window is off the screen */
+    return true;
 }

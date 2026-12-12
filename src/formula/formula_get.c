@@ -3,7 +3,6 @@
 #include "resource.h"
 
 /* Source assets are selected by the user in the formula settings page. */
-#define FORMULA_MODEL_BYTES 22739744u
 #define FORMULA_RUNTIME_MAX_BYTES (64u * 1024u * 1024u)
 
 typedef struct { const WCHAR *name; DWORD size; int resource; } FormulaFile;
@@ -29,6 +28,8 @@ static const FormulaFile files[] = {
 };
 
 static bool paths(const WCHAR *name, WCHAR *dir, WCHAR *path, WCHAR *tmp, int cap);
+static bool formula_delete_if_present(const WCHAR *path);
+static bool formula_remove_empty_dir(const WCHAR *path);
 static bool app_dir(WCHAR *dir, int cap)
 {
     DWORD n = GetModuleFileNameW(NULL, dir, cap - 16);
@@ -122,28 +123,17 @@ static bool remove_legacy(void)
         L"config.json", L"generation_config.json", L"tokenizer.json", L"tokenizer_config.json",
         L"onnxruntime.dll", L"LICENSE.txt", L"LICENSE-AGPL-3.0.txt",
         L"LICENSE-onnxruntime.txt", L"ThirdPartyNotices-onnxruntime.txt",
+        L"onnx\\encoder_model.onnx", L"onnx\\decoder_model_merged.onnx",
     };
     WCHAR dir[MAX_PATH * 2], path[MAX_PATH * 2], tmp[MAX_PATH * 2];
     bool good = true;
     for (int i = 0; i < COUNTOF(names); i++) {
         if (!paths(names[i], dir, path, tmp, COUNTOF(dir))) return false;
-        if (!DeleteFileW(path) && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
-            good = false;
-    }
-    if (!paths(L"onnx\\*", dir, path, tmp, COUNTOF(dir))) return false;
-    WIN32_FIND_DATAW fd;
-    HANDLE search = FindFirstFileW(path, &fd);
-    if (search != INVALID_HANDLE_VALUE) {
-        do {
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            wsprintfW(tmp, L"%s\\onnx\\%s", dir, fd.cFileName);
-            if (!DeleteFileW(tmp) && GetLastError() != ERROR_FILE_NOT_FOUND) good = false;
-        } while (FindNextFileW(search, &fd));
-        FindClose(search);
+        if (!formula_delete_if_present(path)) good = false;
+        if (!formula_delete_if_present(tmp)) good = false;
     }
     wsprintfW(path, L"%s\\onnx", dir);
-    if (!RemoveDirectoryW(path) && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND &&
-        GetLastError() != ERROR_DIR_NOT_EMPTY) good = false;
+    if (!formula_remove_empty_dir(path)) good = false;
     return good;
 }
 
@@ -152,21 +142,22 @@ static bool cancelled(volatile LONG *c)
     return c && InterlockedCompareExchange(c, 0, 0);
 }
 
-static int copy_file(const WCHAR *source, const WCHAR *target, const WCHAR *tmp,
-                     DWORD expected, volatile LONG *cancel)
+static int copy_file(HANDLE in, const WCHAR *target, const WCHAR *tmp, DWORD expected, volatile LONG *cancel)
 {
-    HANDLE in = CreateFileW(source, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
-                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (in == INVALID_HANDLE_VALUE) return FORMULA_GET_SOURCE;
-    LARGE_INTEGER size;
-    if (!GetFileSizeEx(in, &size) || size.QuadPart <= 0 ||
-        (expected && size.QuadPart != expected) || (!expected && size.QuadPart > FORMULA_RUNTIME_MAX_BYTES)) {
-        CloseHandle(in);
-        return FORMULA_GET_CHECK;
+    HANDLE existing = CreateFileW(target, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (existing != INVALID_HANDLE_VALUE) {
+        BY_HANDLE_FILE_INFORMATION source_info, target_info;
+        bool same = GetFileInformationByHandle(in, &source_info) &&
+                    GetFileInformationByHandle(existing, &target_info) &&
+                    source_info.dwVolumeSerialNumber == target_info.dwVolumeSerialNumber &&
+                    source_info.nFileIndexHigh == target_info.nFileIndexHigh &&
+                    source_info.nFileIndexLow == target_info.nFileIndexLow;
+        CloseHandle(existing);
+        if (same) return FORMULA_GET_OK;
     }
-    expected = (DWORD)size.QuadPart;
     HANDLE out = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (out == INVALID_HANDLE_VALUE) { CloseHandle(in); return FORMULA_GET_WRITE; }
+    if (out == INVALID_HANDLE_VALUE) return FORMULA_GET_WRITE;
     uint8_t buffer[65536];
     DWORD left = expected;
     bool ok = true;
@@ -180,8 +171,7 @@ static int copy_file(const WCHAR *source, const WCHAR *target, const WCHAR *tmp,
         }
         left -= got;
     }
-    CloseHandle(out);
-    CloseHandle(in);
+    if (!CloseHandle(out)) ok = false;
     if (cancelled(cancel)) { DeleteFileW(tmp); return FORMULA_GET_CANCEL; }
     if (!ok || left) { DeleteFileW(tmp); return FORMULA_GET_WRITE; }
     if (!MoveFileExW(tmp, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
@@ -210,6 +200,40 @@ static int copy_resource(int id, const WCHAR *target, const WCHAR *tmp, volatile
     return FORMULA_GET_OK;
 }
 
+static int open_source(int i, const WCHAR *model_dir, const WCHAR *runtime_dir, HANDLE *file, DWORD *bytes)
+{
+    WCHAR source[MAX_PATH * 2];
+    const WCHAR *name = files[i].name;
+    if (i >= 6 && i <= 9) {
+        DWORD n = GetSystemDirectoryW(source, COUNTOF(source));
+        if (!n || n + lstrlenW(name) + 2 >= COUNTOF(source)) return FORMULA_GET_SOURCE;
+        lstrcatW(source, L"\\");
+        lstrcatW(source, name);
+    } else {
+        const WCHAR *base = i == 0 ? model_dir : runtime_dir;
+        if (lstrlenW(base) + lstrlenW(name) + 2 >= COUNTOF(source)) return FORMULA_GET_SOURCE;
+        wsprintfW(source, L"%s\\%s", base, name);
+    }
+    HANDLE in = CreateFileW(source, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                            FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (in == INVALID_HANDLE_VALUE) return FORMULA_GET_SOURCE;
+    *file = in;
+    LARGE_INTEGER size;
+    if (GetFileType(in) != FILE_TYPE_DISK || !GetFileSizeEx(in, &size) || size.QuadPart <= 0 ||
+        (files[i].size ? size.QuadPart != files[i].size : size.QuadPart > FORMULA_RUNTIME_MAX_BYTES))
+        return FORMULA_GET_CHECK;
+    if (i == 0) {
+        char magic[4];
+        DWORD got;
+        LARGE_INTEGER start = {0};
+        if (!ReadFile(in, magic, sizeof magic, &got, NULL) || got != sizeof magic ||
+            memcmp(magic, "GGUF", sizeof magic) || !SetFilePointerEx(in, start, NULL, FILE_BEGIN))
+            return FORMULA_GET_CHECK;
+    }
+    *bytes = (DWORD)size.QuadPart;
+    return FORMULA_GET_OK;
+}
+
 int formula_get(const WCHAR *model_dir, const WCHAR *runtime_dir, volatile LONG *cancel, void (*progress)(int, void *), void *ctx)
 {
     WCHAR dir[MAX_PATH * 2], path[MAX_PATH * 2], tmp[MAX_PATH * 2];
@@ -227,40 +251,41 @@ int formula_get(const WCHAR *model_dir, const WCHAR *runtime_dir, volatile LONG 
     if (lstrlenW(install_runtime_dir) + 8 >= COUNTOF(install_runtime_dir)) return FORMULA_GET_WRITE;
     lstrcatW(install_runtime_dir, L"\\vulkan");
     if (!CreateDirectoryW(install_runtime_dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return FORMULA_GET_WRITE;
+    HANDLE sources[COUNTOF(files)] = {0};
+    DWORD sizes[COUNTOF(files)] = {0};
     uint64_t total = 0, done = 0;
-    for (int i = 0; i < COUNTOF(files); i++) total += files[i].size;
+    int result = FORMULA_GET_OK;
     for (int i = 0; i < COUNTOF(files); i++) {
-        if (cancelled(cancel)) return FORMULA_GET_CANCEL;
-        if (!shared_target_paths(files[i].name, dir, path, tmp, COUNTOF(dir))) return FORMULA_GET_WRITE;
-        int result;
+        if (cancelled(cancel)) { result = FORMULA_GET_CANCEL; goto done; }
         if (files[i].resource) {
-            result = copy_resource(files[i].resource, path, tmp, cancel);
+            HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(files[i].resource), RT_RCDATA);
+            sizes[i] = r ? SizeofResource(NULL, r) : 0;
+            if (!sizes[i]) { result = FORMULA_GET_CHECK; goto done; }
         } else {
-            WCHAR source[MAX_PATH * 2];
-            if (i == 0 || (i >= 1 && i <= 5) || (i >= 10 && i <= 14)) {
-                const WCHAR *base = i == 0 ? model_dir : runtime_dir;
-                int dir_len = lstrlenW(base), name_len = lstrlenW(files[i].name);
-                if (dir_len + name_len + 2 >= COUNTOF(source)) return FORMULA_GET_SOURCE;
-                wsprintfW(source, L"%s\\%s", base, files[i].name);
-            } else if (i >= 6 && i <= 9) {
-                DWORD n = GetSystemDirectoryW(source, COUNTOF(source));
-                if (!n || n + lstrlenW(files[i].name) + 2 >= COUNTOF(source)) return FORMULA_GET_SOURCE;
-                lstrcatW(source, L"\\");
-                lstrcatW(source, files[i].name);
-            } else {
-                return FORMULA_GET_SOURCE;
-            }
-            result = copy_file(source, path, tmp, files[i].size, cancel);
+            result = open_source(i, model_dir, runtime_dir, &sources[i], &sizes[i]);
+            if (result != FORMULA_GET_OK) goto done;
         }
-        if (result != FORMULA_GET_OK) return result;
-        done += files[i].size;
-        if (progress) {
-            int percent = (int)(done * 100 / total);
-            if (i + 1 < COUNTOF(files) && percent >= 100) percent = 99;
-            progress(percent, ctx);
-        }
+        total += sizes[i];
     }
-    return formula_installed() ? (remove_legacy() ? FORMULA_GET_OK : FORMULA_GET_WRITE) : FORMULA_GET_CHECK;
+    /* Publish the model last, once all of its dependencies are installed. */
+    for (int step = 1; step <= COUNTOF(files); step++) {
+        int i = step == COUNTOF(files) ? 0 : step;
+        if (cancelled(cancel)) { result = FORMULA_GET_CANCEL; goto done; }
+        if (!shared_target_paths(files[i].name, dir, path, tmp, COUNTOF(dir))) {
+            result = FORMULA_GET_WRITE;
+            goto done;
+        }
+        result = files[i].resource ? copy_resource(files[i].resource, path, tmp, cancel) :
+                                     copy_file(sources[i], path, tmp, sizes[i], cancel);
+        if (result != FORMULA_GET_OK) goto done;
+        done += sizes[i];
+        if (progress) progress((int)(done * 100 / total), ctx);
+    }
+    result = formula_installed() ? (remove_legacy() ? FORMULA_GET_OK : FORMULA_GET_WRITE) : FORMULA_GET_CHECK;
+
+done:
+    for (int i = 0; i < COUNTOF(files); i++) if (sources[i]) CloseHandle(sources[i]);
+    return result;
 }
 
 int formula_size_mb(void)
@@ -321,40 +346,19 @@ bool formula_remove(void)
 {
     WCHAR dir[MAX_PATH * 2], path[MAX_PATH * 2], tmp[MAX_PATH * 2], app[MAX_PATH * 2];
     bool good = true, keep_runtime = ocr_installed();
-    if (!paths(L"*", dir, path, tmp, COUNTOF(dir)) || !app_dir(app, COUNTOF(app))) return false;
-    WIN32_FIND_DATAW fd;
-    HANDLE search = FindFirstFileW(path, &fd);
-    if (search != INVALID_HANDLE_VALUE) {
-        do {
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            if (keep_runtime && lstrcmpiW(fd.cFileName, files[0].name) &&
-                lstrcmpiW(fd.cFileName, L"SnapRail_formula.dll") &&
-                lstrcmpiW(fd.cFileName, L"LICENSE-FormulaEngine.txt")) continue;
-            wsprintfW(tmp, L"%s\\%s", dir, fd.cFileName);
-            if (!formula_delete_if_present(tmp)) good = false;
-        } while (FindNextFileW(search, &fd));
-        if (GetLastError() != ERROR_NO_MORE_FILES) good = false;
-        FindClose(search);
-    } else {
-        DWORD error = GetLastError();
-        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) good = false;
+    if (!paths(L"SnapRail_formula_vulkan.dll", dir, path, tmp, COUNTOF(dir)) ||
+        !app_dir(app, COUNTOF(app))) return false;
+    if (!formula_delete_if_present(path) || !formula_delete_if_present(tmp)) good = false;
+    for (int i = 0; i < COUNTOF(files); i++) {
+        const WCHAR *name = files[i].name;
+        if (keep_runtime && shared_runtime_file(name)) continue;
+        if (lstrlenW(dir) + lstrlenW(name) + 8 >= COUNTOF(path)) return false;
+        wsprintfW(path, L"%s\\%s", dir, name);
+        wsprintfW(tmp, L"%s.part", path);
+        if (!formula_delete_if_present(path)) good = false;
+        if (!formula_delete_if_present(tmp)) good = false;
     }
-    wsprintfW(path, L"%s\\onnx\\*", dir);
-    search = FindFirstFileW(path, &fd);
-    if (search != INVALID_HANDLE_VALUE) {
-        do {
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            wsprintfW(tmp, L"%s\\onnx\\%s", dir, fd.cFileName);
-            if (!formula_delete_if_present(tmp)) good = false;
-        } while (FindNextFileW(search, &fd));
-        if (GetLastError() != ERROR_NO_MORE_FILES) good = false;
-        FindClose(search);
-    } else {
-        DWORD error = GetLastError();
-        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) good = false;
-    }
-    wsprintfW(path, L"%s\\onnx", dir);
-    if (!formula_remove_empty_dir(path)) good = false;
+    if (!remove_legacy()) good = false;
     if (!keep_runtime) {
         remove_known_dir_files(app, L"shared-runtime\\cpu-generic", true, false, &good);
         remove_known_dir_files(app, L"shared-runtime\\cpu-avx2", true, false, &good);

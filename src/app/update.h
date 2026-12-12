@@ -7,8 +7,10 @@
 #define UPDATE_REPO L"/jinmeng3/SnapRail"
 #endif
 #define UPDATE_HOST L"github.com"
-/* The installer filename embedded in releases. */
-#define SETUP_FILE L"SnapRail_setup_amd64.exe"
+/* Full installer payload shared by the updater and the compatibility bootstrap. */
+#ifndef SETUP_FULL_FILE
+#define SETUP_FULL_FILE L"SnapRail_setup_full_amd64.exe"
+#endif
 
 typedef enum {
     UPD_ERROR,  /* no network, GitHub unreachable, ... */
@@ -35,6 +37,8 @@ void update_check(UpdateResult *r);
 /* Prefer a base-version-matched, SHA-256-verified patch; fall back to the full installer.
  * progress(percent, ctx) is called from the worker thread. Blocking. */
 UpdateDownloadResult update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx);
+/* Download the tagged full installer for the compatibility bootstrap. */
+bool update_download_full_setup(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx);
 
 /* GET https://host/path, following redirects; the body goes to sink piece by piece
  * (false from it ends the transfer). Each call receives Content-Length, or 0 if
@@ -50,4 +54,6 @@ bool update_installed_copy(void);
 void update_setup_cmd(Str *cmd, const WCHAR *setup, bool portable, bool patch);
 
 /* `SnapRail.exe --update-check`: if a newer release exists, tell the background process. */
+#ifndef SETUP
 int update_check_main(void);
+#endif

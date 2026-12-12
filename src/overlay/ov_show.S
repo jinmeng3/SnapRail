@@ -33,6 +33,7 @@
 #define W_SI_BYTES 48
 #define W_VK_SHIFT 0x10
 #define W_MB_SAVEFAIL 0x40010           /* MB_OK | MB_ICONERROR | MB_TOPMOST */
+#define W_MB_ICONWARNING 0x30
 #define W_PATH_CAP 520                  /* MAX_PATH * 2 */
 
 #define OV(f) [rip + O + (f)]
@@ -692,6 +693,7 @@ FUNC ov_begin
         xor eax, eax
         cmp byte ptr OV(OV_ACTIVE), 0
         jne .Lbg_ret
+        call long_cancel                /* a new capture supersedes the scrolling capture */
         call now_ms
         movsd qword ptr [rsp + BG_T0], xmm0
         mov ecx, W_SM_XVIRTUALSCREEN
@@ -725,8 +727,6 @@ FUNC ov_begin
         test edi, edi
         cmovnz rax, qword ptr OV(OV_HWND_DC)
         mov qword ptr OV(OV_HWND), rax
-        mov rcx, rax
-        call snap_begin
         mov byte ptr OV(OV_PIXELS), 0
         xorps xmm0, xmm0
         movups xmmword ptr OV(OV_TILE_GPU), xmm0
@@ -866,16 +866,13 @@ FUNC ov_begin
         mov eax, dword ptr [rsp + BG_PT + PT_Y]
         sub eax, dword ptr OV(OV_SHOT + SHOT_VY)
         mov dword ptr OV(OV_CUR + PT_Y), eax
+        call snap_begin
         call update_scale
         call update_chain
         call show_overlay
         movsd xmm0, qword ptr OV(OV_T_VISIBLE)
         subsd xmm0, qword ptr [rsp + BG_T0]
         movsd qword ptr OV(OV_T + OVT_TOTAL), xmm0
-        cmp byte ptr OV(OV_DETECT), DETECT_ELEMENTS
-        jne 4f
-        call snap_begin                 /* its thread starts now, not on the way to visible */
-4:
         cmp byte ptr OV(OV_PIXELS), 0
         jne .Lbg_true
         /* visible already; now wait for the pixels (magnifier, output) */
@@ -1063,7 +1060,13 @@ FUNC finish
         cmp ebx, ACT_LONG
         jne .Lfi_picture
         call long_begin                 /* the selection, growing as the user scrolls (scroll.c) */
-        jmp .Lfi_cancel
+        test al, al
+        jnz .Lfi_cancel
+        call update_scale
+        call refresh
+        mov ecx, W_MB_ICONWARNING
+        API MessageBeep
+        jmp .Lfi_ret
 .Lfi_picture:
         /* gone from the screen first: nothing is painted until the next message */
         mov rcx, qword ptr OV(OV_HWND)
@@ -1079,7 +1082,7 @@ FUNC finish
         lea rcx, [rsp + FI_OUT]
         call output_image
         test al, al
-        jz .Lfi_cancel
+        jz .Lfi_picture_failed
         mov esi, dword ptr OV(OV_SHOT + SHOT_VX)
         add esi, dword ptr OV(OV_SEL + RC_L)    /* sx */
         mov edi, dword ptr OV(OV_SHOT + SHOT_VY)
@@ -1116,21 +1119,28 @@ FUNC finish
 .Lfi_notcopy:
         cmp ebx, ACT_PIN
         jne .Lfi_save
-        call ov_cancel
         lea rcx, [rsp + FI_OUT]
         mov edx, esi
         mov r8d, edi
         xor r9d, r9d
         call pin_add
         test al, al
-        jz .Lfi_ret
+        jz .Lfi_picture_failed
+        call ov_cancel
         call pin_also_save              /* into a file too, while the settings say so (pin.c) */
+        jmp .Lfi_ret
+.Lfi_picture_failed:
+        call show_overlay
+        mov ecx, W_MB_ICONWARNING
+        API MessageBeep
         jmp .Lfi_ret
 .Lfi_save:
         lea rcx, [rsp + FI_PATH]
         mov edx, W_PATH_CAP
         call save_dialog
         movzx esi, al
+        cmp byte ptr OV(OV_ACTIVE), 0
+        je .Lfi_drop
         call ov_session_id
         cmp rax, qword ptr [rsp + FI_SESSION]
         jne .Lfi_drop                    /* the dialog outlived its capture */
@@ -1216,14 +1226,18 @@ FUNC copy_color
         movzx r9d, r9b                  /* g */
         API wsprintfW
 .Lcc_put:
-        mov rcx, qword ptr OV(OV_HWND)  /* hide_overlay() */
-        xor edx, edx
-        API ShowWindow
         mov rcx, qword ptr OV(OV_DAEMON)
         lea rdx, [rsp + CC_TEXT]
         call clip_put_text
+        test al, al
+        jz .Lcc_failed
         add rsp, 120
         jmp ov_cancel
+.Lcc_failed:
+        mov ecx, W_MB_ICONWARNING
+        API MessageBeep
+        add rsp, 120
+        ret
 ENDF
 
 /* ---- state transitions --------------------------------------------------------------- */
@@ -1280,16 +1294,12 @@ FUNC back_to_select
         mov dword ptr OV(OV_TOOL), T_NONE
         mov dword ptr OV(OV_DRAG), DR_NONE
         mov qword ptr OV(OV_HOVER), 0   /* hover, tip */
-        mov rcx, qword ptr OV(OV_HWND)
         call snap_begin
         mov rcx, qword ptr OV(OV_HWND)
         mov edx, TIMER_TIP
         API KillTimer
         call update_scale
-        cmp byte ptr OV(OV_DETECT), DETECT_ELEMENTS
-        jne 1f
-        call snap_begin
-1:      call update_chain
+        call update_chain
         add rsp, 40
         jmp refresh
 ENDF

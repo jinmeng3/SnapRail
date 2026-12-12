@@ -11,7 +11,6 @@
 #define PREVIEW_TIMER 1
 #define PREVIEW_COPY 100
 #define PREVIEW_EDIT 101
-#define PREVIEW_TEXT_LIMIT 1048575
 
 typedef struct {
     HWND window, canvas, edit, copy, label, status;
@@ -393,7 +392,7 @@ static LRESULT CALLBACK preview_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                                  ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN,
                                  0, 0, 0, 0, h, (HMENU)(INT_PTR)PREVIEW_EDIT, instance, NULL);
         if (!P.background || !P.label || !P.copy || !P.canvas || !P.status || !P.edit) return -1;
-        SendMessageW(P.edit, EM_SETLIMITTEXT, PREVIEW_TEXT_LIMIT, 0);
+        SendMessageW(P.edit, EM_SETLIMITTEXT, MICROTEX_SOURCE_LIMIT, 0);
         P.edit_proc = (WNDPROC)SetWindowLongPtrW(P.edit, GWLP_WNDPROC, (LONG_PTR)editor_proc);
         P.copy_proc = (WNDPROC)SetWindowLongPtrW(P.copy, GWLP_WNDPROC, (LONG_PTR)copy_proc);
         if (!P.edit_proc || !P.copy_proc) return -1;
@@ -471,7 +470,7 @@ static bool preview_center(HMONITOR monitor)
 bool formula_preview_host(HWND owner, const WCHAR *latex, HMONITOR monitor, bool refresh, WCHAR *detail, int cap)
 {
     if (detail && cap > 0) detail[0] = 0;
-    if (!latex || lstrlenW(latex) > PREVIEW_TEXT_LIMIT)
+    if (!latex || lstrlenW(latex) > MICROTEX_SOURCE_LIMIT)
         return preview_fail(detail, cap, L"Formula source", ERROR_INVALID_PARAMETER);
     if (!preview_load(detail, cap)) return false;
     if (!monitor) monitor = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);

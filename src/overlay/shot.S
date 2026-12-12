@@ -30,7 +30,7 @@
 #define K_SWP_HIDE 0x97                 /* SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW */
 #define K_POKE_EXSTYLE 0x08200088       /* WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE */
 #define K_WS_POPUP 0x80000000
-#define K_SRCCOPY 0x00CC0020
+#define K_CAPTURECOPY 0x40CC0020         /* SRCCOPY | CAPTUREBLT */
 #define K_LOAD_LIBRARY_SEARCH_SYSTEM32 0x800
 #define K_DEVICE_FLAGS 0x29             /* D3D11_CREATE_DEVICE_SINGLETHREADED | BGRA_SUPPORT | PREVENT_INTERNAL_THREADING_OPTIMIZATIONS */
 #define K_D3D_DRIVER_TYPE_UNKNOWN 0
@@ -886,6 +886,8 @@ SFUNC gdi_tile
         xor ecx, ecx
         API GetDC
         mov qword ptr [rsi], rax
+        test rax, rax
+        jz .Lgt_failed
 1:      mov rcx, qword ptr [rbx + TILE_GDI + IMG_DC]
         xor edx, edx
         xor r8d, r8d
@@ -896,14 +898,18 @@ SFUNC gdi_tile
         mov qword ptr [rsp + 48], rax
         movsxd rax, dword ptr [rdi + RC_T]
         mov qword ptr [rsp + 56], rax
-        mov qword ptr [rsp + 64], K_SRCCOPY
+        mov qword ptr [rsp + 64], K_CAPTURECOPY
         API BitBlt
         test eax, eax
-        jz .Lgt_ret
+        jz .Lgt_failed
         mov rax, qword ptr [rbx + TILE_GDI + IMG_PX]
         mov qword ptr [rbx + TILE_BITS], rax
         shl r12d, 2
         mov dword ptr [rbx + TILE_PITCH], r12d
+        jmp .Lgt_ret
+.Lgt_failed:
+        lea rcx, [rbx + TILE_GDI]
+        call img_destroy
 .Lgt_ret:
         add rsp, 80
         pop r13
@@ -1231,6 +1237,23 @@ FUNC shot_take
         jz .Lst2_ret
         mov rcx, rbx
         call shot_map
+        cmp byte ptr [rbx + SHOT_GAPS], 0
+        je .Lst2_ok
+        mov ecx, dword ptr [rbx + SHOT_NTILE]
+        lea rdx, [rbx + SHOT_TILE]
+.Lst2_tile:
+        dec ecx
+        js .Lst2_empty
+        cmp qword ptr [rdx + TILE_BITS], 0
+        jne .Lst2_ok
+        add rdx, TILE_BYTES
+        jmp .Lst2_tile
+.Lst2_empty:
+        mov rcx, rbx
+        call shot_free
+        xor eax, eax
+        jmp .Lst2_ret
+.Lst2_ok:
         mov eax, 1
 .Lst2_ret:
         add rsp, 48
@@ -1262,6 +1285,7 @@ ENDF
 #define TK_ANY 153
 #define TK_NUDGED 154
 #define TK_HELD 155
+#define TK_VALID 156
 #define TK_ML 160                       /* MonList */
 #define TK_DX 1576                      /* Dup[16] */
 #define TK_FRAME 2216
@@ -1491,7 +1515,10 @@ SFUNC take
         COM V_Release
         mov rcx, qword ptr [rsi + DUP_DUP]
         COM V_Dupl_ReleaseFrame
-        jmp .Ltk_acquire
+        call now_ms
+        comisd xmm0, qword ptr [rsp + TK_DEADLINE]
+        jb .Ltk_acquire
+        jmp .Ltk_acquired
 .Ltk_keep:
         mov rax, qword ptr [rsp + TK_RES]
         mov qword ptr [rsi + DUP_RES], rax
@@ -1602,7 +1629,8 @@ SFUNC take
         xor ecx, ecx
         mov rdx, qword ptr [rsp + TK_SCR]
         API ReleaseDC
-6:      /* a tile without pixels (allocation failure): treat as uncovered (black) */
+6:      /* A missing tile is black if at least one display was captured. */
+        mov byte ptr [rsp + TK_VALID], 0
         xor edi, edi
         lea rsi, [rbx + SHOT_TILE]
         lea rbp, [rip + g_shot + H_DX]
@@ -1618,7 +1646,10 @@ SFUNC take
         cmp qword ptr [rbp + DUP_TEX], 0
         jne 7f
 8:      mov byte ptr [rbx + SHOT_GAPS], 1
-7:      inc edi
+        jmp .Ltk_gap_next
+7:      mov byte ptr [rsp + TK_VALID], 1
+.Ltk_gap_next:
+        inc edi
         add rsi, TILE_BYTES
         add rbp, DUP_BYTES
         jmp .Ltk_gap
@@ -1626,7 +1657,13 @@ SFUNC take
         cmp byte ptr [rsp + TK_REBUILD], 0
         je 9f
         call gpu_display_changed
-9:      call now_ms
+9:      cmp byte ptr [rsp + TK_VALID], 0
+        jne .Ltk_timing
+        mov rcx, rbx
+        call shot_free
+        jmp .Ltk_false
+.Ltk_timing:
+        call now_ms
         subsd xmm0, qword ptr [rsp + TK_T0]
         movsd qword ptr [rbx + SHOT_GRAB_MS], xmm0
         mov eax, 1

@@ -25,9 +25,11 @@
  * SnapRail.exe --ocr-file <picture> [--tab] prints a picture's text instead (UTF-8,
  * on standard output): for scripts. */
 #include "ocr.h"
+#include "ocr_engine.h"
 #include "ocr_translate_text.h"
 #include "config.h"
 #include "image.h"
+#include "overlay.h"
 #include "lang.h"
 #include "settings.h"
 #include "../translate/translate.h"
@@ -115,6 +117,7 @@ typedef struct {
     uint64_t map;   /* its file mapping, a handle of the helper's own */
     RECT at;        /* what it shows, on the screen: the panel goes beside it, a notice into its middle */
     uint64_t owner; /* OP_PANEL: the window the panel belongs to */
+    uint64_t daemon, panel_token;
     uint32_t backend;
 } Wire;
 
@@ -145,6 +148,8 @@ extern void formula_refresh(void);
 static struct {
     SRWLOCK lock;
     HANDLE proc, pipe; /* the helper and the pipe to its standard input */
+    HWND panel_owner;
+    uint64_t panel_token, panel_session;
     RECT sent;         /* the selection the panel was last given */
     bool seen;         /* the panel has been on the screen */
     int then;          /* a text capture waits for its selection: 1 show the text, 2 copy it */
@@ -183,7 +188,8 @@ static bool helper_start(void)
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
     HANDLE rd = NULL, wr = NULL;
     WCHAR exe[MAX_PATH * 2];
-    if (!GetModuleFileNameW(NULL, exe, COUNTOF(exe)) || !CreatePipe(&rd, &wr, &sa, 0))
+    DWORD len = GetModuleFileNameW(NULL, exe, COUNTOF(exe));
+    if (!len || len >= COUNTOF(exe) || !CreatePipe(&rd, &wr, &sa, 0))
         return false;
     Str cmd = {0};
     str_add_quoted(&cmd, exe);
@@ -193,7 +199,7 @@ static bool helper_start(void)
     si.hStdInput = rd;
     PROCESS_INFORMATION pi;
     AllowSetForegroundWindow(ASFW_ANY);
-    bool ok = cmd.p && spawn_inheriting(exe, cmd.p, &si, &rd, 1, &pi);
+    bool ok = cmd.p && spawn_inheriting(exe, cmd.p, &si, &rd, 1, 0, &pi);
     str_free(&cmd);
     CloseHandle(rd);
     if (!ok) {
@@ -233,9 +239,27 @@ typedef struct {
     int w, h;
 } Pic;
 
+static void panel_token_text(uint64_t token, WCHAR *text)
+{
+    wsprintfW(text, L"%08lx%08lx", (unsigned long)(token >> 32), (unsigned long)(uint32_t)token);
+}
+
+bool ocr_panel_matches(const WCHAR *token)
+{
+    WCHAR expected[17];
+    AcquireSRWLockExclusive(&H.lock);
+    panel_token_text(H.panel_token, expected);
+    bool match = token && !lstrcmpW(token, expected) && IsWindow(H.panel_owner) &&
+                 (!H.panel_session || (ov_active() && ov_session_id() == H.panel_session &&
+                  rect_eq(&H.sent, OV_RC(OV_SEL))));
+    if (match) H.panel_owner = NULL;
+    ReleaseSRWLockExclusive(&H.lock);
+    return match;
+}
+
 static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
 {
-    Wire wire = {op, 0, 0, 0, {0, 0, 0, 0}, (uint64_t)(UINT_PTR)owner, INFER_AUTO};
+    Wire wire = {.op = op, .owner = (uint64_t)(UINT_PTR)owner};
     HANDLE map = NULL;
     if (op != OP_HIDE) {
         Config config;
@@ -247,7 +271,8 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
     if (pic) {
         wire.w = pic->px ? pic->w : pic->r.right - pic->r.left;
         wire.h = pic->px ? pic->h : pic->r.bottom - pic->r.top;
-        if (wire.w <= 0 || wire.h <= 0)
+        if (wire.w <= 0 || wire.h <= 0 || wire.w > SNAPRAIL_OCR_MAX_DIM || wire.h > SNAPRAIL_OCR_MAX_DIM ||
+            (uint64_t)wire.w * wire.h > SNAPRAIL_OCR_MAX_PIXELS)
             return false;
         size_t bytes = (size_t)wire.w * wire.h * 4;
         map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, (DWORD)((uint64_t)bytes >> 32), (DWORD)bytes, NULL);
@@ -265,6 +290,11 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
     }
     bool ok = false;
     AcquireSRWLockExclusive(&H.lock);
+    if (op == OP_HIDE || op == OP_PANEL) H.panel_owner = NULL;
+    if (op == OP_PANEL) {
+        wire.daemon = (uint64_t)(UINT_PTR)*(HWND *)(O + OV_DAEMON);
+        wire.panel_token = ++H.panel_token;
+    }
     for (int attempt = 0; attempt < 2 && !ok; attempt++) {
         if (op == OP_HIDE ? !H.proc : !helper_start())
             break; /* nobody to hide anything, or no helper to be had */
@@ -278,6 +308,10 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
         ok = WriteFile(H.pipe, &wire, sizeof wire, &wrote, NULL) && wrote == sizeof wire;
         if (!ok)
             helper_drop(); /* it had left: once more, with a new one */
+    }
+    if (ok && op == OP_PANEL) {
+        H.panel_owner = owner;
+        H.panel_session = pic->px ? 0 : ov_session_id();
     }
     ReleaseSRWLockExclusive(&H.lock);
     if (map)
@@ -356,7 +390,7 @@ void qr_scan(void)
     RECT screen_at;
     Pic pic = selection(&screen_at);
     int w = pic.r.right - pic.r.left, h = pic.r.bottom - pic.r.top;
-    if (w <= 0 || h <= 0 || (uint64_t)w * h > 16u * 1024u * 1024u) {
+    if (w <= 0 || h <= 0 || w > 32768 || h > 32768 || (uint64_t)w * h > 16u * 1024u * 1024u) {
         MessageBoxW(*(HWND *)(O + OV_HWND), T(QR_ERROR), T(QR_TITLE), MB_OK | MB_ICONERROR);
         return;
     }
@@ -376,20 +410,25 @@ void qr_scan(void)
 
     SECURITY_ATTRIBUTES sa = {sizeof(sa), NULL, TRUE};
     HANDLE child_in = NULL, parent_in = NULL, parent_out = NULL, child_out = NULL;
+    HANDLE errors = INVALID_HANDLE_VALUE;
     if (!CreatePipe(&child_in, &parent_in, &sa, 0) ||
             !CreatePipe(&parent_out, &child_out, &sa, 0))
         goto pipe_failed;
-    SetHandleInformation(parent_in, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(parent_out, HANDLE_FLAG_INHERIT, 0);
+    if (!SetHandleInformation(parent_in, HANDLE_FLAG_INHERIT, 0) ||
+        !SetHandleInformation(parent_out, HANDLE_FLAG_INHERIT, 0)) goto pipe_failed;
+    errors = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+    if (errors == INVALID_HANDLE_VALUE) goto pipe_failed;
     STARTUPINFOW si = {0};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = child_in;
     si.hStdOutput = child_out;
-    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    si.hStdError = errors;
     PROCESS_INFORMATION pi = {0};
-    if (!CreateProcessW(path, command, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+    const HANDLE inherited[] = {child_in, child_out, errors};
+    if (!spawn_inheriting(path, command, &si, inherited, COUNTOF(inherited), CREATE_NO_WINDOW, &pi))
         goto pipe_failed;
+    CloseHandle(errors);
     CloseHandle(child_in); child_in = NULL;
     CloseHandle(child_out); child_out = NULL;
     bool wrote = qr_write_pixels(parent_in, &pic, w, h);
@@ -448,6 +487,7 @@ void qr_scan(void)
     return;
 
 pipe_failed:
+    if (errors != INVALID_HANDLE_VALUE) CloseHandle(errors);
     if (child_in) CloseHandle(child_in);
     if (parent_in) CloseHandle(parent_in);
     if (parent_out) CloseHandle(parent_out);
@@ -461,7 +501,7 @@ void ocr_follow(void)
     if (H.then) { /* a text capture: once the selection is made, from the message loop (this is inside a repaint) */
         if (OV_I32(OV_PHASE) != PH_EDIT || OV_I32(OV_DRAG) != DR_NONE)
             return;
-        PostMessageW(*(HWND *)(O + OV_DAEMON), WM_APP_OCR_THEN, (WPARAM)H.then, 0);
+        PostMessageW(*(HWND *)(O + OV_DAEMON), WM_APP_OCR_THEN, (WPARAM)H.then, (LPARAM)ov_session_id());
         H.then = 0;
         ocr_panel_on = 0;
         return;
@@ -598,6 +638,7 @@ void ocr_picture_hide(void) { job_send(OP_HIDE, NULL, NULL, NULL); }
 
 typedef struct {
     Wire wire;
+    uint32_t generation;
     bool good, table;
     Str plain, tab; /* the text line by line, and as a table when it is one */
     WCHAR why[160];
@@ -616,9 +657,24 @@ static bool translate_table_text(const WCHAR *source, Str *translated, bool *cha
 static DWORD WINAPI translate_thread(void *arg)
 {
     TranslateJob *job = arg;
-    job->good = job->table ? translate_table_text(job->source, &job->translated, &job->changed)
-                           : (job->changed = translate_text(job->source, &job->translated));
-    PostMessageW(job->hub, WM_APP_TRANSLATED, 0, (LPARAM)job);
+    if (job->table) {
+        job->good = translate_table_text(job->source, &job->translated, &job->changed);
+    } else {
+        const WCHAR *p = job->source;
+        while (*p && *p != L'\r' && *p != L'\n') p++;
+        WCHAR *normalized = *p ? mem_alloc(((size_t)lstrlenW(job->source) * 2 + 1) * sizeof(WCHAR)) : NULL;
+        if (normalized) ocr_translate_join_lines(job->source, normalized);
+        if (!*p || normalized) {
+            job->changed = translate_text(normalized ? normalized : job->source, &job->translated);
+            job->good = job->changed;
+        }
+        mem_free(normalized);
+    }
+    if (!PostMessageW(job->hub, WM_APP_TRANSLATED, 0, (LPARAM)job)) {
+        mem_free(job->source);
+        str_free(&job->translated);
+        mem_free(job);
+    }
     return 0;
 }
 
@@ -631,7 +687,8 @@ static struct {
     HFONT font;
     HBRUSH white;
     float s;
-    HWND owner;
+    HWND owner, daemon;
+    uint64_t panel_token;
     RECT at;        /* the selection on the screen */
     Str plain, tab, original; /* panel text, table form, and source text for a translation */
     bool as_table, translated, translate_running;
@@ -995,6 +1052,7 @@ static void job_drop(Wire *w)
 
 static void panel_hide(bool by_user)
 {
+    U.generation++;
     if (U.next && U.next->op == OP_PANEL) {
         job_drop(U.next);
         U.next = NULL;
@@ -1012,27 +1070,27 @@ static void panel_hide(bool by_user)
 static void panel_copy(void)
 {
     int n = GetWindowTextLengthW(U.edit);
+    if (!n || !IsWindowEnabled(U.copy)) return;
     WCHAR *t = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
     if (!t)
         return;
     GetWindowTextW(U.edit, t, n + 1);
-    bool wanted = n > 0 && IsWindowEnabled(U.copy);
     N.at.x = (U.at.left + U.at.right) / 2, N.at.y = (U.at.top + U.at.bottom) / 2;
-    if (wanted && !clip_put_text(U.panel, t)) {
+    if (!clip_put_text(U.panel, t)) {
         notice_show(T(COPY_FAILED), NULL, 3000);
         mem_free(t);
         return;
     }
     panel_hide(false);
-    HWND d = ipc_find();
-    if (d) {
-        WCHAR *argv[1] = {L"_cancel"};
+    if (U.daemon) {
+        WCHAR token[17];
+        panel_token_text(U.panel_token, token);
+        WCHAR *argv[] = {L"_cancel", token};
         Str reply = {0};
-        ipc_call(d, 1, argv, &reply);
+        ipc_call(U.daemon, COUNTOF(argv), argv, &reply);
         str_free(&reply);
     }
-    if (wanted)
-        notice_show(T(OCR_COPIED), t, 1300);
+    notice_show(T(OCR_COPIED), t, 1300);
     mem_free(t);
 }
 
@@ -1115,6 +1173,8 @@ static void panel_place(const Wire *w)
         U.panel = U.edit = NULL;
     }
     U.owner = owner, U.at = sel;
+    U.daemon = (HWND)(UINT_PTR)w->daemon;
+    U.panel_token = w->panel_token;
     U.generation++;
     str_free(&U.original);
     U.translated = false;
@@ -1205,11 +1265,14 @@ static void panel_fill(Result *r)
     if (r->table && U.as_md)
         md_build();
     edit_make();
+    EnableWindow(U.edit, TRUE);
     if (!r->good)
         SetWindowTextW(U.edit, r->why); /* the reason, whole: the line at the bottom has no room for it */
     panel_fit_table();
     panel_layout();
     EnableWindow(U.copy, U.plain.n > 0);
+    EnableWindow(U.table, r->table);
+    EnableWindow(U.mark, r->table);
     EnableWindow(U.translate, !U.translate_running && IsWindowVisible(U.translate) && U.plain.n > 0);
     panel_status(!r->good ? T(OCR_FAILED) : U.plain.n ? NULL : T(OCR_NONE));
     InvalidateRect(U.panel, NULL, FALSE);
@@ -1442,6 +1505,10 @@ static void panel_translate(void)
     int n = table && !U.as_md ? GetWindowTextLengthW(U.edit) : table ? U.tab.n : GetWindowTextLengthW(U.edit);
     if (n <= 0)
         return;
+    if (n >= TRANSLATE_INPUT_CAP) {
+        panel_status(T(TRANSLATE_FAILED));
+        return;
+    }
     WCHAR *source = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
     if (!source) {
         panel_status(T(TRANSLATE_FAILED));
@@ -1451,8 +1518,6 @@ static void panel_translate(void)
         memcpy(source, U.tab.p, ((size_t)n + 1) * sizeof(WCHAR));
     else
         GetWindowTextW(U.edit, source, n + 1);
-    if (!table)
-        ocr_translate_join_lines(source);
     if (!table && text_is_mostly_han(source)) {
         mem_free(source);
         panel_status(T(TRANSLATE_ALREADY_CHINESE));
@@ -1549,11 +1614,6 @@ static void translate_done(TranslateJob *job)
             panel_status(T(TRANSLATE_FAILED));
         }
         InvalidateRect(U.panel, NULL, FALSE);
-    } else if (U.panel && IsWindowVisible(U.panel)) {
-        EnableWindow(U.edit, TRUE);
-        EnableWindow(U.table, TRUE);
-        EnableWindow(U.mark, TRUE);
-        EnableWindow(U.translate, U.plain.n > 0 && IsWindowVisible(U.translate));
     }
     mem_free(job->source);
     str_free(&job->translated);
@@ -1569,7 +1629,10 @@ static DWORD WINAPI read_thread(void *arg)
     Result *r = arg;
     const Wire *w = &r->wire;
     HANDLE map = (HANDLE)(UINT_PTR)w->map;
-    const uint32_t *pic = MapViewOfFile(map, FILE_MAP_READ, 0, 0, (SIZE_T)w->w * w->h * 4);
+    const uint32_t *pic = NULL;
+    if (map && w->w > 0 && w->h > 0 && w->w <= SNAPRAIL_OCR_MAX_DIM && w->h <= SNAPRAIL_OCR_MAX_DIM &&
+        (uint64_t)w->w * w->h <= SNAPRAIL_OCR_MAX_PIXELS)
+        pic = MapViewOfFile(map, FILE_MAP_READ, 0, 0, (SIZE_T)w->w * w->h * sizeof *pic);
     OcrOut out;
     POINT mid = {(w->at.left + w->at.right) / 2, (w->at.top + w->at.bottom) / 2};
     r->good = pic && ocr_run(pic, w->w, w->w, w->h, dpi_scale_at(mid), &out);
@@ -1582,8 +1645,12 @@ static DWORD WINAPI read_thread(void *arg)
     }
     if (pic)
         UnmapViewOfFile(pic);
-    CloseHandle(map);
-    PostMessageW(U.hub, WM_APP_DONE, 0, (LPARAM)r);
+    if (map) CloseHandle(map);
+    if (!PostMessageW(U.hub, WM_APP_DONE, 0, (LPARAM)r)) {
+        str_free(&r->plain);
+        str_free(&r->tab);
+        mem_free(r);
+    }
     return 0;
 }
 
@@ -1595,6 +1662,7 @@ static void job_pump(void)
     HANDLE th = NULL;
     if (r) {
         r->wire = *U.next;
+        r->generation = U.generation;
         if (ocr_backend_preference() != (int)U.next->backend) translate_unload();
         ocr_set_backend((int)U.next->backend);
         th = CreateThread(NULL, 0, read_thread, r, 0, NULL);
@@ -1618,9 +1686,14 @@ static void job_take(Wire *w)
         mem_free(w);
         return;
     }
-    if (w->op == OP_PANEL)
+    if (w->op == OP_PANEL) {
         panel_place(w);
-    else
+        EnableWindow(U.edit, FALSE);
+        EnableWindow(U.copy, FALSE);
+        EnableWindow(U.table, FALSE);
+        EnableWindow(U.mark, FALSE);
+        EnableWindow(U.translate, FALSE);
+    } else
         N.at.x = (w->at.left + w->at.right) / 2, N.at.y = (w->at.top + w->at.bottom) / 2;
     job_drop(U.next);
     U.next = w;
@@ -1632,8 +1705,7 @@ static void job_done(Result *r)
     U.running = false;
     KillTimer(U.hub, TIMER_SLOW);
     if (r->wire.op == OP_PANEL) {
-        bool newer = U.next && U.next->op == OP_PANEL;
-        if (!newer && U.panel && IsWindowVisible(U.panel))
+        if (r->generation == U.generation && U.panel && IsWindowVisible(U.panel))
             panel_fill(r);
     } else if (!r->good) {
         notice_show(T(OCR_FAILED), r->why, 3000);
@@ -1690,9 +1762,14 @@ static DWORD WINAPI pipe_thread(void *arg)
     for (;;) {
         Wire *w = mem_alloc(sizeof *w);
         DWORD got = 0;
-        if (!w || !ReadFile(in, w, sizeof *w, &got, NULL) || got != sizeof *w)
+        if (!w || !ReadFile(in, w, sizeof *w, &got, NULL) || got != sizeof *w) {
+            mem_free(w);
             break;
-        PostMessageW(U.hub, WM_APP_JOB, 0, (LPARAM)w);
+        }
+        if (!PostMessageW(U.hub, WM_APP_JOB, 0, (LPARAM)w)) {
+            job_drop(w);
+            break;
+        }
     }
     PostMessageW(U.hub, WM_APP_EOF, 0, 0);
     return 0;
@@ -1703,7 +1780,7 @@ static int ocr_file(int argc, WCHAR **argv)
 {
     Img img;
     OcrOut out;
-    if (argc < 3 || !image_load(argv[2], &img))
+    if (argc < 3 || !image_load_bounded(argv[2], &img, SNAPRAIL_OCR_MAX_DIM, SNAPRAIL_OCR_MAX_PIXELS))
         return EXIT_USAGE;
     Str text = {0};
     bool good = ocr_run(img.px, img.w, img.w, img.h, 1.0f, &out);

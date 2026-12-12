@@ -414,7 +414,7 @@ void snap_begin(void)
     AcquireSRWLockExclusive(&W.lock);
     W.active = true;
     ReleaseSRWLockExclusive(&W.lock);
-    if (!W.wake && STATE(int, OV_PHASE) == PH_SELECT && STATE(int, OV_DETECT) == DETECT_ELEMENTS) {
+    if (!W.wake && STATE(uint8_t, OV_DETECT) == DETECT_ELEMENTS) {
         W.wake = CreateEventW(NULL, FALSE, FALSE, NULL);
         HANDLE thread = W.wake ? CreateThread(NULL, 0, snap_worker, NULL, 0, NULL) : NULL;
         if (thread) CloseHandle(thread);

@@ -9,6 +9,7 @@ bool clip_put_text(HWND owner, const WCHAR *text);
 int clip_get_image(HWND owner, Img *out, bool text);
 
 bool image_load(const WCHAR *path, Img *out);
+bool image_load_bounded(const WCHAR *path, Img *out, unsigned max_dim, unsigned max_pixels);
 bool image_save(const WCHAR *path, const uint32_t *px, int stride, int w, int h); /* by extension */
 bool text_image(const WCHAR *text, Img *out); /* sized for the monitor under the cursor */
 bool text_image_at(const WCHAR *text, float scale, int max_width, Img *out);

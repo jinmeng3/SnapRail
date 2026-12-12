@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <stdint.h>
 
+#define MICROTEX_SOURCE_LIMIT 65535
+
 #ifdef MICROTEX_BUILD
 #define MT_API __declspec(dllexport)
 #else

@@ -27,7 +27,7 @@ void also_save(const uint32_t *px, int w, int h);
 
 /* scroll.c: the long screenshot. long_begin is called by the capture, which closes
  * right after: its selection becomes the region that grows as the user scrolls. */
-void long_begin(void);
+bool long_begin(void);
 void long_cancel(void);
 
 #ifdef SNAPRAIL_DEMO

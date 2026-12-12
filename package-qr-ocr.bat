@@ -6,8 +6,8 @@ if not exist build\SnapRail.exe (echo build\SnapRail.exe is missing: run build.b
 if not exist build\SnapRail_qr.exe (echo build\SnapRail_qr.exe is missing: run build.bat first & exit /b 1)
 if not exist build\SnapRail.com (echo build\SnapRail.com is missing: run build.bat first & exit /b 1)
 if not exist build\SnapRail_ocr.dll (echo build\SnapRail_ocr.dll is missing: run build.bat first & exit /b 1)
-if not exist build\SnapRail_translate.dll (echo Translation engine is missing: run build.bat first ^& exit /b 1)
-if not exist build\LICENSE-Translation.txt (echo Translation license is missing: run build.bat first ^& exit /b 1)
+if not exist build\SnapRail_translate.dll (echo Translation engine is missing: run build.bat first & exit /b 1)
+if not exist build\LICENSE-Translation.txt (echo Translation license is missing: run build.bat first & exit /b 1)
 if not exist build\stage\translation\opus-mt-en-zh-q8_0.gguf (echo Translation model is missing: create build\stage\translation\opus-mt-en-zh-q8_0.gguf & exit /b 1)
 if not exist third_party\translation\NOTICE-OpusMT.txt (echo Translation model notice is missing & exit /b 1)
 if not exist third_party\ppocrv6\LICENSE (echo third_party\ppocrv6\LICENSE is missing & exit /b 1)
@@ -15,12 +15,12 @@ for %%f in (PP-OCRv6_tiny_det-f16.gguf PP-OCRv6_tiny_rec-f16.gguf NOTICE.txt) do
   echo build\stage\ocr\%%f is missing: run package-all.bat to prepare the GGUF OCR module
   exit /b 1
 )
-for %%f in (SnapRail_ocr.dll) do if not exist build\stage\ocr\%%f (echo build\stage\ocr\%%f is missing: run package-all.bat first ^& exit /b 1)
+for %%f in (SnapRail_ocr.dll) do if not exist build\stage\ocr\%%f (echo build\stage\ocr\%%f is missing: run package-all.bat first & exit /b 1)
 for %%f in (crispembed.dll ggml.dll ggml-base.dll ggml-cpu.dll vcruntime140.dll vcruntime140_1.dll msvcp140_1.dll msvcp140.dll Apache-2.0.txt LICENSE NOTICE.marker NOTICE.sheenbidi NOTICE.teleocr) do if not exist build\stage\ocr\shared-runtime\cpu-generic\%%f (
   echo build\stage\ocr\shared-runtime\cpu-generic\%%f is missing: run package-all.bat first
   exit /b 1
 )
-if not exist build\stage\ocr\LICENSE-OCREngine.txt (echo OCR engine license is missing: run package-all.bat first ^& exit /b 1)
+if not exist build\stage\ocr\LICENSE-OCREngine.txt (echo OCR engine license is missing: run package-all.bat first & exit /b 1)
 for /f "tokens=3" %%v in ('findstr /C:"#define SNAPRAIL_VERSION" src\common.h') do set V=%%v
 set V=%V:L"=%
 set V=%V:"=%
@@ -55,7 +55,7 @@ if exist "%ZIP%" move /y "%ZIP%" "%ZIP%.old" >nul || exit /b 1
 move /y "%ZIP_TMP%" "%ZIP%" >nul || (if exist "%ZIP%.old" move /y "%ZIP%.old" "%ZIP%" >nul & exit /b 1)
 if exist "%ZIP%.old" del /q "%ZIP%.old"
 if exist "%OLD%" rmdir /s /q "%OLD%"
-if exist "%D%" move "%D%" "%OLD%" >nul 2>nul
+if exist "%D%" (move "%D%" "%OLD%" >nul || exit /b 1)
 move "%STAGE%" "%D%" >nul || (if exist "%OLD%" move "%OLD%" "%D%" >nul & exit /b 1)
 if exist "%OLD%" rmdir /s /q "%OLD%"
 for %%f in ("%ZIP%") do echo %%~nxf  %%~zf bytes

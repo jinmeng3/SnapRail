@@ -1,9 +1,11 @@
 #include "translate.h"
 #include "../app/config.h"
 #include "../ocr/ocr.h"
+#include "../inference/inference_runtime.h"
 
-#define TRANSLATE_DLL L"SnapRail_translate.dll"
-#define TRANSLATE_MODEL L"opus-mt-en-zh-q8_0.gguf"
+#define TRANSLATE_MODEL L"translation\\opus-mt-en-zh-q8_0.gguf"
+#define TRANSLATE_MODEL_MAX_BYTES (256u * 1024u * 1024u)
+#define TRANSLATE_OUTPUT_CAP 65536
 typedef void *(*TranslateInit)(const char *, const char *, int);
 typedef int (*TranslateRun)(void *, const char *, char *, int);
 typedef void (*TranslateFree)(void *);
@@ -35,48 +37,21 @@ static bool path_exists(const WCHAR *path)
     return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-static bool translation_paths(int backend, WCHAR *dll, int dll_cap, WCHAR *model, int model_cap)
+static bool translation_engine(int backend, WCHAR *dll, int cap)
 {
-    const WCHAR *variant = backend == INFER_VULKAN ? L"vulkan" :
-                           backend == INFER_AVX2 ? L"cpu-avx2" : L"";
-    WCHAR rel[MAX_PATH];
-    lstrcpyW(rel, L"translation\\");
-    if (variant[0]) {
-        if (lstrlenW(rel) + lstrlenW(variant) + 2 >= COUNTOF(rel)) return false;
-        lstrcatW(rel, variant);
-        lstrcatW(rel, L"\\");
-    }
-    if (lstrlenW(rel) + lstrlenW(TRANSLATE_DLL) + 1 >= COUNTOF(rel)) return false;
-    lstrcatW(rel, TRANSLATE_DLL);
-    if (!module_path(rel, dll, dll_cap)) return false;
-
-    lstrcpyW(rel, L"translation\\");
-    if (lstrlenW(rel) + lstrlenW(TRANSLATE_MODEL) + 1 >= COUNTOF(rel)) return false;
-    lstrcatW(rel, TRANSLATE_MODEL);
-    return module_path(rel, model, model_cap);
+    const WCHAR *rel = backend == INFER_VULKAN ? L"translation\\vulkan\\SnapRail_translate.dll" :
+                       backend == INFER_AVX2 ? L"translation\\cpu-avx2\\SnapRail_translate.dll" :
+                                               L"translation\\SnapRail_translate.dll";
+    return module_path(rel, dll, cap) && path_exists(dll);
 }
 
 bool translate_installed(void)
 {
     int backend = ocr_backend_selected();
-    WCHAR dll[MAX_PATH * 2], model[MAX_PATH * 2], runtime[MAX_PATH * 2];
-    if (backend == INFER_AUTO || !ocr_runtime_dir(runtime, COUNTOF(runtime)) ||
-        !translation_paths(backend, dll, COUNTOF(dll), model, COUNTOF(model)) ||
-        !path_exists(dll) || !path_exists(model))
-        return false;
-    WCHAR path[MAX_PATH * 2];
-    static const WCHAR *const cpu_files[] = {L"ggml.dll", L"ggml-base.dll", L"ggml-cpu.dll"};
-    static const WCHAR *const vulkan_files[] = {L"ggml.dll", L"ggml-base.dll", L"ggml-cpu.dll", L"ggml-vulkan.dll"};
-    const WCHAR *const *runtime_files = backend == INFER_VULKAN ? vulkan_files : cpu_files;
-    int runtime_count = backend == INFER_VULKAN ? COUNTOF(vulkan_files) : COUNTOF(cpu_files);
-    for (int i = 0; i < runtime_count; i++) {
-        lstrcpynW(path, runtime, COUNTOF(path));
-        if (lstrlenW(path) + lstrlenW(runtime_files[i]) + 2 >= COUNTOF(path)) return false;
-        lstrcatW(path, L"\\");
-        lstrcatW(path, runtime_files[i]);
-        if (!path_exists(path)) return false;
-    }
-    return true;
+    WCHAR dll[MAX_PATH * 2], model[MAX_PATH * 2];
+    return backend != INFER_AUTO && module_path(TRANSLATE_MODEL, model, COUNTOF(model)) &&
+           path_exists(model) && (translation_engine(backend, dll, COUNTOF(dll)) ||
+           (backend != INFER_CPU && translation_engine(INFER_CPU, dll, COUNTOF(dll))));
 }
 
 static bool translate_load(void)
@@ -85,70 +60,47 @@ static bool translate_load(void)
     if (T.ctx && T.backend == backend) return true;
     if (T.ctx) translate_unload();
     WCHAR dll[MAX_PATH * 2], model[MAX_PATH * 2], runtime[MAX_PATH * 2];
+    char model_utf8[MAX_PATH * 2 * 3], runtime_utf8[MAX_PATH * 2 * 3];
     if (backend == INFER_AUTO || !ocr_runtime_dir(runtime, COUNTOF(runtime)) ||
-        !translation_paths(backend, dll, COUNTOF(dll), model, COUNTOF(model)) || !translate_installed())
+        !module_path(TRANSLATE_MODEL, model, COUNTOF(model)) ||
+        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, model, -1, model_utf8, sizeof model_utf8, NULL, NULL) ||
+        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, runtime, -1, runtime_utf8, sizeof runtime_utf8, NULL, NULL))
         return false;
 
-    int model_bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, model, -1, NULL, 0, NULL, NULL);
-    int runtime_bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, runtime, -1, NULL, 0, NULL, NULL);
-    char *model_utf8 = model_bytes > 0 ? mem_alloc((size_t)model_bytes) : NULL;
-    char *runtime_utf8 = runtime_bytes > 0 ? mem_alloc((size_t)runtime_bytes) : NULL;
-    if (!model_utf8 || !runtime_utf8 ||
-        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, model, -1, model_utf8, model_bytes, NULL, NULL) ||
-        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, runtime, -1, runtime_utf8, runtime_bytes, NULL, NULL)) {
-        mem_free(model_utf8);
-        mem_free(runtime_utf8);
-        return false;
-    }
-
-    WCHAR old_dir[MAX_PATH * 2];
-    DWORD old_len = GetDllDirectoryW(COUNTOF(old_dir), old_dir);
-    bool have_old = old_len > 0 && old_len < COUNTOF(old_dir);
-    if (!SetDllDirectoryW(runtime)) {
-        mem_free(model_utf8);
-        mem_free(runtime_utf8);
-        return false;
-    }
-    HMODULE dll_module = LoadLibraryExW(dll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-    SetDllDirectoryW(have_old ? old_dir : NULL);
-    if (!dll_module) {
-        mem_free(model_utf8);
-        mem_free(runtime_utf8);
-        return false;
-    }
-
-    TranslateInit init = (TranslateInit)(void *)GetProcAddress(dll_module, "SnapRail_opusmt_init");
-    TranslateRun run = (TranslateRun)(void *)GetProcAddress(dll_module, "SnapRail_opusmt_translate");
-    TranslateFree free_ctx = (TranslateFree)(void *)GetProcAddress(dll_module, "SnapRail_opusmt_free");
-    if (!init || !run || !free_ctx) {
-        mem_free(model_utf8);
-        mem_free(runtime_utf8);
-        FreeLibrary(dll_module);
-        return false;
-    }
+    HANDLE model_file = inference_open_model(model, 4, TRANSLATE_MODEL_MAX_BYTES);
+    if (model_file == INVALID_HANDLE_VALUE) return false;
     DWORD processors = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     int threads = processors > 4 ? 4 : processors ? (int)processors : 1;
-    void *ctx = init(model_utf8, runtime_utf8, threads);
-    mem_free(model_utf8);
-    mem_free(runtime_utf8);
-    if (!ctx) {
-        FreeLibrary(dll_module);
-        return false;
+    const int candidates[] = {backend, INFER_CPU};
+    int count = backend == INFER_CPU ? 1 : COUNTOF(candidates);
+    for (int i = 0; i < count && !T.ctx; ++i) {
+        if (!translation_engine(candidates[i], dll, COUNTOF(dll))) continue;
+        /* The OCR loader already holds the matching GGML libraries. */
+        HMODULE module = LoadLibraryExW(dll, NULL, INFERENCE_DLL_SEARCH);
+        if (!module) continue;
+        TranslateInit init = (TranslateInit)(void *)GetProcAddress(module, "SnapRail_opusmt_init");
+        TranslateRun run = (TranslateRun)(void *)GetProcAddress(module, "SnapRail_opusmt_translate");
+        TranslateFree free_ctx = (TranslateFree)(void *)GetProcAddress(module, "SnapRail_opusmt_free");
+        void *ctx = init && run && free_ctx ? init(model_utf8, runtime_utf8, threads) : NULL;
+        if (ctx) {
+            T.dll = module;
+            T.ctx = ctx;
+            T.run = run;
+            T.free = free_ctx;
+            T.backend = backend;
+        } else {
+            FreeLibrary(module);
+        }
     }
-
-    T.dll = dll_module;
-    T.ctx = ctx;
-    T.run = run;
-    T.free = free_ctx;
-    T.backend = backend;
-    return true;
+    CloseHandle(model_file);
+    return T.ctx != NULL;
 }
 
 bool translate_text(const WCHAR *text, Str *translated)
 {
-    if (!text || !*text || !translated || !translate_load()) return false;
+    if (!text || !*text || !translated) return false;
     int input_bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1, NULL, 0, NULL, NULL);
-    if (input_bytes <= 1) return false;
+    if (input_bytes <= 1 || input_bytes > TRANSLATE_INPUT_CAP || !translate_load()) return false;
     char *input = mem_alloc((size_t)input_bytes);
     if (!input || !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1, input,
                                        input_bytes, NULL, NULL)) {
@@ -156,11 +108,10 @@ bool translate_text(const WCHAR *text, Str *translated)
         return false;
     }
 
-    int capacity = 65536;
-    char *output = mem_alloc((size_t)capacity);
-    int bytes = output ? T.run(T.ctx, input, output, capacity) : 0;
+    char *output = mem_alloc(TRANSLATE_OUTPUT_CAP);
+    int bytes = output ? T.run(T.ctx, input, output, TRANSLATE_OUTPUT_CAP) : 0;
     mem_free(input);
-    if (bytes <= 0 || bytes >= capacity) {
+    if (bytes <= 0 || bytes >= TRANSLATE_OUTPUT_CAP) {
         mem_free(output);
         return false;
     }

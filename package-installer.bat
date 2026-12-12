@@ -10,7 +10,6 @@ if not exist build\obj mkdir build\obj || exit /b 1
 copy /y build\SnapRail_formula.dll build\setup_formula_engine.dll >nul || goto :failed
 copy /y third_party\formulanet\LICENSE build\setup_formula_engine_license.txt >nul || goto :failed
 copy /y build\stage\formula\texo-distill-q8_0.gguf build\setup_formula_model.gguf >nul || goto :failed
-copy /y build\stage\translation\opus-mt-en-zh-q8_0.gguf build\opus-mt-en-zh-q8_0.gguf >nul || goto :failed
 copy /y "%RUNTIME%\crispembed.dll" build\setup_crispembed.dll >nul || goto :failed
 copy /y "%RUNTIME%\ggml.dll" build\setup_ggml.dll >nul || goto :failed
 copy /y "%RUNTIME%\ggml-base.dll" build\setup_ggml_base.dll >nul || goto :failed
@@ -31,11 +30,11 @@ call :expect_size build\setup_crispembed_license.txt 4850 || goto :failed
 call :expect_size build\setup_notice.marker 4252 || goto :failed
 call :expect_size build\setup_notice.sheenbidi 433 || goto :failed
 call :expect_size build\setup_notice.teleocr 3276 || goto :failed
-windres --input-format=rc -O coff -I res -I build -DSETUP_FORMULA_RESOURCES -o build\obj\setup_full.res res\setup.rc || goto :failed
-gcc -Isrc -Isrc\app -Ires -std=c11 -Os -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -fno-math-errno -ffunction-sections -fdata-sections -fno-ident -DSETUP_FORMULA_RESOURCES -DSETUP -Wl,--subsystem,windows -o build\SnapRail_setup_amd64.exe.new src\start.S src\app\setup.c src\app\util.c src\app\lang.c src\app\crt.c build\obj\setup_full.res -nostdlib -nostartfiles -e start -s -Wl,--gc-sections -Wl,--nxcompat -Wl,--dynamicbase -Wl,--high-entropy-va -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -lshlwapi -luuid -lgcc || goto :failed
-move /y build\SnapRail_setup_amd64.exe.new build\SnapRail_setup_amd64.exe >nul || goto :failed
+windres --input-format=rc -O coff -I res -I build -I build\stage\translation -DSETUP_FORMULA_RESOURCES -o build\obj\setup_full.res res\setup.rc || goto :failed
+gcc -Isrc -Isrc\app -Ires -std=c11 -Os -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -fno-math-errno -ffunction-sections -fdata-sections -fno-ident -DSETUP_FORMULA_RESOURCES -DSETUP -Wl,--subsystem,windows -o build\SnapRail_setup_full_amd64.exe.new src\start.S src\app\setup.c src\app\util.c src\app\lang.c src\app\crt.c build\obj\setup_full.res -nostdlib -nostartfiles -e start -s -Wl,--gc-sections -Wl,--nxcompat -Wl,--dynamicbase -Wl,--high-entropy-va -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -lshlwapi -luuid -lgcc || goto :failed
+move /y build\SnapRail_setup_full_amd64.exe.new build\SnapRail_setup_full_amd64.exe >nul || goto :failed
 call :cleanup
-for %%f in (build\SnapRail_setup_amd64.exe) do echo %%~nxf  %%~zf bytes
+for %%f in (build\SnapRail_setup_full_amd64.exe) do echo %%~nxf  %%~zf bytes
 exit /b 0
 :failed
 call :cleanup
@@ -44,5 +43,5 @@ exit /b 1
 for %%f in ("%~1") do if not "%%~zf"=="%~2" (echo Size mismatch: %~1. Expected %~2 bytes, got %%~zf & exit /b 1)
 exit /b 0
 :cleanup
-for %%f in (build\opus-mt-en-zh-q8_0.gguf build\setup_formula_engine.dll build\setup_formula_engine_license.txt build\setup_formula_model.gguf build\setup_crispembed.dll build\setup_ggml.dll build\setup_ggml_base.dll build\setup_ggml_cpu.dll build\setup_vcruntime140.dll build\setup_vcruntime140_1.dll build\setup_msvcp140_1.dll build\setup_msvcp140.dll build\setup_apache-2.0.txt build\setup_crispembed_license.txt build\setup_notice.marker build\setup_notice.sheenbidi build\setup_notice.teleocr build\SnapRail_setup_amd64.exe.new) do if exist "%%f" del /q "%%f"
+for %%f in (build\setup_formula_engine.dll build\setup_formula_engine_license.txt build\setup_formula_model.gguf build\setup_crispembed.dll build\setup_ggml.dll build\setup_ggml_base.dll build\setup_ggml_cpu.dll build\setup_vcruntime140.dll build\setup_vcruntime140_1.dll build\setup_msvcp140_1.dll build\setup_msvcp140.dll build\setup_apache-2.0.txt build\setup_crispembed_license.txt build\setup_notice.marker build\setup_notice.sheenbidi build\setup_notice.teleocr build\SnapRail_setup_full_amd64.exe.new) do if exist "%%f" del /q "%%f"
 exit /b

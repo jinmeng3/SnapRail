@@ -118,10 +118,10 @@ bool load_bitmap(const char *path, std::vector<uint8_t> &rgb, int &width, int &h
         le16(header + 26) != 1 || le16(header + 28) != 32 || le32(header + 30) != BI_RGB) return false;
     const uint32_t w = le32(header + 18), h = le32(header + 22);
     // Bounds also protect the vendor crop geometry and signed pixel indexing.
-    if (w == 0 || h == 0 || w > 32768 || h > 32768) return false;
+    if (w == 0 || h == 0 || w > SNAPRAIL_OCR_MAX_DIM || h > SNAPRAIL_OCR_MAX_DIM) return false;
     const uint64_t pixels = uint64_t(w) * h;
     const uint64_t bytes = pixels * 4;
-    if (pixels > uint64_t(std::numeric_limits<int>::max()) / 3 ||
+    if (pixels > SNAPRAIL_OCR_MAX_PIXELS ||
         bytes > uint64_t(MAXDWORD) - sizeof header || le32(header + 2) != bytes + sizeof header ||
         le32(header + 34) != bytes || uint64_t(file_size.QuadPart) != bytes + sizeof header) return false;
     width = static_cast<int>(w);
@@ -315,11 +315,12 @@ RunStatus run(Context &ctx, const uint8_t *source_pixels, int width, int height,
 }
 
 bool valid_bgra(const uint8_t *pixels, int width, int height, size_t stride_bytes, size_t data_bytes) {
-    if (!pixels || width <= 0 || height <= 0 || width > 32768 || height > 32768) return false;
+    if (!pixels || width <= 0 || height <= 0 || width > SNAPRAIL_OCR_MAX_DIM || height > SNAPRAIL_OCR_MAX_DIM)
+        return false;
     const size_t row_bytes = static_cast<size_t>(width) * 4;
     const size_t rows = static_cast<size_t>(height - 1);
     const uint64_t pixel_count = uint64_t(width) * height;
-    if (pixel_count > uint64_t(std::numeric_limits<int>::max()) / 3 || stride_bytes < row_bytes ||
+    if (pixel_count > SNAPRAIL_OCR_MAX_PIXELS || stride_bytes < row_bytes ||
         rows > (std::numeric_limits<size_t>::max() - row_bytes) / stride_bytes ||
         data_bytes < rows * stride_bytes + row_bytes) return false;
     return true;

@@ -12,12 +12,17 @@
 /* The uninstaller's shortcut in MENU_FOLDER is named in the installer's language
  * ("Uninstall SnapRail.lnk", "卸载 SnapRail.lnk"). The installer writes the one of its
  * language and removes the others; the uninstaller removes them all. */
+#ifndef CONSOLE
 #define UNINSTALL_LNK_MAX 64
 static inline void uninstall_lnk(int lang, WCHAR *out)
 {
     lstrcpynW(out, lang_text(lang, S_UNINST_TITLE), UNINSTALL_LNK_MAX - 4);
     lstrcatW(out, L".lnk");
 }
+#endif
+
+/* Resolve the user's Start menu link to an existing SnapRail.exe. COM must be initialized. */
+bool install_find_exe(WCHAR *exe); /* MAX_PATH */
 
 int uninstall_main(bool silent); /* `SnapRail.exe --uninstall [/S]` */
 int uninstall_cleanup(const WCHAR *pid_arg, bool silent); /* post-parent cleanup process mode */

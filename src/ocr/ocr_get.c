@@ -11,8 +11,7 @@
 #define MODULE_PATH MODULE_TAG L"SnapRail_ocr.zip"
 #define QR_MODULE_PATH UPDATE_REPO L"/releases/download/v" SNAPRAIL_VERSION L"/SnapRail_" SNAPRAIL_VERSION L"_portable_QR_x64.zip"
 #define QR_ARCHIVE_LIMIT (8u * 1024u * 1024u)
-#define QR_HELPER_SIZE 3248056u
-#define QR_LICENSE_SIZE 11560u
+#include "qr_build_pin.h"
 
 typedef struct {
     const WCHAR *name;
@@ -776,12 +775,8 @@ static bool qr_entry(const uint8_t *zip, size_t dir_at, const uint8_t *e, uint32
 
 static int qr_zip_unpack(const uint8_t *zip, size_t n)
 {
-    static const uint8_t snaprail_helper_sha[32] = {
-        0x94,0xe0,0x5b,0xe9,0x47,0x7a,0xd1,0x0c,0x7a,0x66,0x27,0xb2,0x44,0x72,0x14,0xc2,
-        0x7d,0x19,0x8e,0x44,0xbf,0x41,0xa5,0xae,0xcc,0x2d,0xcc,0xe1,0xac,0x46,0x26,0xea};
-    static const uint8_t license_sha[32] = {
-        0x2e,0x54,0xcd,0x84,0xa6,0x45,0xbe,0xa2,0x59,0x43,0xc7,0x5d,0xd8,0xae,0x67,0xcb,
-        0x29,0x1e,0x66,0xa4,0x7a,0x11,0x57,0x83,0x33,0xc9,0xb4,0xb3,0xb6,0xb8,0x6c,0x85};
+    static const uint8_t snaprail_helper_sha[32] = QR_HELPER_SHA;
+    static const uint8_t license_sha[32] = QR_LICENSE_SHA;
     if (n < 22 || rd32(zip + n - 22) != 0x06054b50 || rd16(zip + n - 22 + 4) || rd16(zip + n - 22 + 6) ||
         rd16(zip + n - 22 + 8) != rd16(zip + n - 22 + 10))
         return QR_GET_CHECK;

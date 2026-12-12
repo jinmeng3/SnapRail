@@ -3,10 +3,10 @@
 
 #include <windows.h>
 
-/* Join OCR rows before translating prose; preserve blank paragraph breaks. */
-static inline void ocr_translate_join_lines(WCHAR *text)
+/* Join OCR rows into a separate buffer with room for twice the input length plus NUL. */
+static inline void ocr_translate_join_lines(const WCHAR *read, WCHAR *text)
 {
-    WCHAR *read = text, *write = text;
+    WCHAR *write = text;
     while (*read) {
         if (*read != L'\r' && *read != L'\n') {
             *write++ = *read++;

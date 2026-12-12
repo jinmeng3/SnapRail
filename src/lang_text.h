@@ -267,6 +267,27 @@ X(S_SUB,
   "超軽量で高速なスクリーンショット＆ピン留めツール", "아주 가볍고 빠른 화면 캡처, 고정 도구",
   "Captures et épingles, ultralégères et rapides", "Winzig und schnell: Screenshots und Pins",
   "Capturar y fijar, rápido y ultraligero")
+X(S_BOOTSTRAP_CONFIRM,
+  "此引导程序会下载完整安装包后继续。要继续吗？", "此引導程式會下載完整安裝程式後繼續。要繼續嗎？",
+  "This bootstrap downloads the full installer before continuing. Continue?",
+  "この引き継ぎプログラムは完全なインストーラーをダウンロードします。続行しますか？",
+  "이 부트스트랩은 전체 설치 프로그램을 다운로드한 뒤 계속합니다. 계속할까요?",
+  "Ce lanceur téléchargera l’installateur complet avant de continuer. Continuer ?",
+  "Dieses Startprogramm lädt zuerst das vollständige Installationsprogramm herunter. Fortfahren?",
+  "Este iniciador descargará el instalador completo antes de continuar. ¿Continuar?")
+X(S_BOOTSTRAP_DOWNLOAD,
+  "正在下载完整安装包，请稍候…", "正在下載完整安裝程式，請稍候…", "Downloading the full installer…",
+  "完全なインストーラーをダウンロード中…", "전체 설치 프로그램 다운로드 중…", "Téléchargement de l’installateur complet…",
+  "Vollständiges Installationsprogramm wird heruntergeladen…", "Descargando el instalador completo…")
+X(S_BOOTSTRAP_FAILED,
+  "无法下载或启动完整安装包。请检查网络连接后重试。", "無法下載或啟動完整安裝程式。請檢查網路連線後再試。",
+  "Could not download or start the full installer. Check your connection and try again.",
+  "完全なインストーラーをダウンロードまたは起動できませんでした。接続を確認して再試行してください。",
+  "전체 설치 프로그램을 다운로드하거나 시작할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
+  "Impossible de télécharger ou de lancer l’installateur complet. Vérifiez la connexion et réessayez.",
+  "Das vollständige Installationsprogramm konnte nicht heruntergeladen oder gestartet werden. Verbindung prüfen und erneut versuchen.",
+  "No se pudo descargar o iniciar el instalador completo. Comprueba la conexión e inténtalo de nuevo.")
+
 X(S_PATH,
   "安装到 %s", "安裝到 %s", "Install to %s", "インストール先：%s", "설치 위치: %s", "Installer dans %s",
   "Installieren in %s", "Instalar en %s")

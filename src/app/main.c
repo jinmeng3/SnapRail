@@ -218,6 +218,14 @@ static bool opt_has(int argc, WCHAR **argv, const WCHAR *name)
     return false;
 }
 
+static bool arg_list_has(const WCHAR *const *list, const WCHAR *arg)
+{
+    for (; *list; list++)
+        if (arg_eq(*list, arg))
+            return true;
+    return false;
+}
+
 /* Every token after the command must be a known flag, a known option + value,
  * or (when allowed) the single positional argument. */
 static bool args_valid(int argc, WCHAR **argv, const WCHAR *const *flags, const WCHAR *const *opts, int positional,
@@ -225,26 +233,22 @@ static bool args_valid(int argc, WCHAR **argv, const WCHAR *const *flags, const 
 {
     int pos = 0;
     for (int i = 1; i < argc; i++) {
-        bool known = false;
-        for (int k = 0; flags[k] && !known; k++)
-            known = arg_eq(argv[i], flags[k]);
-        for (int k = 0; opts[k] && !known; k++)
-            if (arg_eq(argv[i], opts[k])) {
-                if (i + 1 >= argc) {
-                    str_addf(out, T(ERR_MISSING_VALUE), argv[i]);
-                    return false;
-                }
-                i++;
-                known = true;
+        if (arg_list_has(flags, argv[i]))
+            continue;
+        if (arg_list_has(opts, argv[i])) {
+            if (i + 1 >= argc || arg_list_has(flags, argv[i + 1]) || arg_list_has(opts, argv[i + 1])) {
+                str_addf(out, T(ERR_MISSING_VALUE), argv[i]);
+                return false;
             }
-        if (!known && argv[i][0] != L'-' && pos < positional) {
+            i++;
+            continue;
+        }
+        if (argv[i][0] != L'-' && pos < positional) {
             pos++;
-            known = true;
+            continue;
         }
-        if (!known) {
-            str_addf(out, T(ERR_UNKNOWN_ARG), argv[i]);
-            return false;
-        }
+        str_addf(out, T(ERR_UNKNOWN_ARG), argv[i]);
+        return false;
     }
     return true;
 }
@@ -735,8 +739,7 @@ static bool clip_put_shot(HWND owner, const Shot *sh, RECT r, int w, int h)
         GlobalFree(dib);
         return false;
     }
-    EmptyClipboard();
-    HANDLE transferred = SetClipboardData(CF_DIB, dib);
+    HANDLE transferred = EmptyClipboard() ? SetClipboardData(CF_DIB, dib) : NULL;
     CloseClipboard();
     if (!transferred) {
         GlobalFree(dib);
@@ -942,7 +945,9 @@ static int cmd_run(int argc, WCHAR **argv, const WCHAR *cwd, Str *out)
             update_notify(argv[1]);
         return EXIT_OK;
     }
-    if (arg_eq(c, L"_cancel")) { /* from the text panel: its text was copied, the capture is done */
+    if (arg_eq(c, L"_cancel")) { /* the text panel copied text from its capture */
+        if (argc != 2 || !ocr_panel_matches(argv[1]))
+            return EXIT_NOTHING;
         ov_cancel();
         long_cancel();
         return EXIT_OK;
@@ -1133,7 +1138,7 @@ static DWORD WINAPI quick_helper(void *give)
         return 0;
     wsprintfW(cmd, L"\"%s\" --quick-save %d,%d", exe, (int)(INT_PTR)h[0], (int)(INT_PTR)h[1]);
     si.dwFlags = STARTF_FORCEOFFFEEDBACK;
-    bool ok = spawn_inheriting(exe, cmd, &si, h, 2, &pi);
+    bool ok = spawn_inheriting(exe, cmd, &si, h, 2, 0, &pi);
     if (ok) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -1459,7 +1464,8 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_APP_OCR_THEN:
-        ocr_then((int)wp);
+        if ((uint64_t)lp == ov_session_id())
+            ocr_then((int)wp);
         return 0;
     case WM_COPYDATA:
         return ipc_handle(h, (HWND)wp, (const COPYDATASTRUCT *)lp);
@@ -1467,12 +1473,14 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         gpu_ready((void *)lp);
         return 0;
     case WM_DISPLAYCHANGE:
+        long_cancel();
         gpu_display_changed();
         if (D.cfg.block_fullscreen) /* a game that takes its screen often changes the display mode */
             front_check(NULL);
         return 0;
     case WM_CLOSE:
         ov_cancel();
+        long_cancel();
         pin_close_all();
         ipc_close(ipc_find_dialog(SHORTCUTS_MARK)); /* its windows go with it */
         ipc_close(ipc_find_dialog(SETTINGS_MARK));

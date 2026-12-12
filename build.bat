@@ -91,9 +91,19 @@ g++ -std=c++17 -O3 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -DSNAPRAIL_OCR_BUILD -DSNAPR
  third_party\ppocrv6\ppocrv6_det.cpp third_party\ppocrv6\ocr_detect.cpp third_party\ppocrv6\ocr_crop.cpp ^
  third_party\ppocrv6\text_angle.cpp third_party\shared\core\gguf_loader.cpp src\ocr\ocr_engine.def ^
  %GGML_LIBS% || exit /b 1
-rem Build the native formula renderer and embed its resources in the main executable.
 where cmake >nul 2>nul || (echo cmake not found: use the project-local w64devkit or install CMake & exit /b 1)
 where ninja >nul 2>nul || (echo ninja not found: use the project-local w64devkit or install Ninja & exit /b 1)
+
+rem Build the QR helper before the GUI so the downloader can pin this build's exact ZIP contents.
+cmake -S src\qr -B build\qr -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+ -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ || exit /b 1
+cmake --build build\qr --config Release || exit /b 1
+copy /y build\qr\SnapRail_qr.exe build\SnapRail_qr.exe >nul || exit /b 1
+copy /y third_party\zxing-cpp\LICENSE build\LICENSE-ZXing.txt >nul || exit /b 1
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass ^
+ -File src\qr\build-pin.ps1 "%OBJ%\qr_build_pin.h" || exit /b 1
+
+rem Build the native formula renderer and embed its resources in the main executable.
 cmake -S src\microtex -B build\microtex -G Ninja -DCMAKE_BUILD_TYPE=Release ^
  -DCMAKE_CXX_COMPILER=g++ || exit /b 1
 cmake --build build\microtex --config Release || exit /b 1
@@ -112,21 +122,14 @@ set APP_LDFLAGS=-nostdlib -nostartfiles -e start -s -Wl,--gc-sections -Wl,--nxco
 windres --input-format=rc -O coff -I res -o %OBJ%\SnapRail.res res/SnapRail.rc || exit /b 1
 windres --input-format=rc -O coff -I res -DSNAPRAIL_CLI -o %OBJ%\cli.res res/SnapRail.rc || exit /b 1
 
-gcc %CF% -Wl,--subsystem,windows -o build\SnapRail.exe src\start.S src\app\main.c src\overlay\ov_base.S src\overlay\ov_edit.S ^
+gcc %CF% -I%OBJ% -Wl,--subsystem,windows -o build\SnapRail.exe src\start.S src\app\main.c src\overlay\ov_base.S src\overlay\ov_edit.S ^
  src\overlay\ov_paint.S src\overlay\ov_show.S src\overlay\ov_input.S src\overlay\present.S src\overlay\shot.S src\overlay\draw.S src\app\pin.c src\overlay\image.S ^
  src\scroll\scroll_thumb.S src\scroll\scroll_hash.S ^
  src\app\config.c src\app\settings.c src\app\update.c src\app\uninstall.c src\app\util.c src\app\ipc.c src\app\lang.c src\app\crt.c ^
  src\ocr\ocr.c src\ocr\ocr_ui.c src\ocr\ocr_table.c src\ocr\ocr_get.c src\translate\translate.c src\formula\formula.c src\formula\formula_get.c src\formula\formula_ui.c src\formula\formula_preview.c src\scroll\scroll.c src\overlay\snap.c %OBJ%\SnapRail.res ^
 %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lgdiplus -ldwmapi -limm32 -luuid -lole32 -lshell32 -lshlwapi -lgcc || exit /b 1
 gcc %CF% -DCONSOLE -Wl,--subsystem,console -o build\SnapRail.com src\start.S src\app\cli.c src\app\update.c src\app\util.c ^
- src\app\ipc.c src\app\lang.c src\app\crt.c %OBJ%\cli.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lgcc || exit /b 1
-
-rem Build the separate QR helper and ZXing-C++ core as a QR-only static executable.
-cmake -S src\qr -B build\qr -G Ninja -DCMAKE_BUILD_TYPE=Release ^
- -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ || exit /b 1
-cmake --build build\qr --config Release || exit /b 1
-copy /y build\qr\SnapRail_qr.exe build\SnapRail_qr.exe >nul || exit /b 1
-copy /y third_party\zxing-cpp\LICENSE build\LICENSE-ZXing.txt >nul || exit /b 1
+ src\app\ipc.c src\app\lang.c src\app\crt.c %OBJ%\cli.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -luuid -lgcc || exit /b 1
 
 rem A setup.rc left in build\obj by an older build would shadow res\setup.rc for windres.
 if exist %OBJ%\setup.rc del /q %OBJ%\setup.rc
@@ -135,44 +138,29 @@ rem build\stage\translation is filled by hand; build\ocr and build\formula are m
 if not exist "%STAGE%\translation" mkdir "%STAGE%\translation" || exit /b 1
 if not exist "%STAGE%\translation\opus-mt-en-zh-q8_0.gguf" if exist assets\opus-mt-en-zh-q8_0.gguf copy /y assets\opus-mt-en-zh-q8_0.gguf "%STAGE%\translation\" >nul || exit /b 1
 if exist "build\translation\opus-mt-en-zh-q8_0.gguf" move /y "build\translation\opus-mt-en-zh-q8_0.gguf "%STAGE%\translation\" >nul || exit /b 1
-if exist "build\translation" rmdir /s /q "build\translation"
+if exist "build\translation" rmdir "build\translation" 2>nul
 if exist "build\ocr\PP-OCRv6_tiny_rec-f16.gguf" (
  if not exist "%STAGE%\ocr" mkdir "%STAGE%\ocr" || exit /b 1
  move /y "build\ocr\*" "%STAGE%\ocr\" >nul || exit /b 1
- if exist "build\ocr" rmdir /s /q "build\ocr"
+ if exist "build\ocr" rmdir "build\ocr" 2>nul
 )
 if not exist "%STAGE%\formula" mkdir "%STAGE%\formula" || exit /b 1
 if not exist "%STAGE%\formula\texo-distill-q8_0.gguf" if exist assets\texo-distill-q8_0.gguf copy /y assets\texo-distill-q8_0.gguf "%STAGE%\formula\" >nul || exit /b 1
 if exist "build\formula\texo-distill-q8_0.gguf" (
  if not exist "%STAGE%\formula" mkdir "%STAGE%\formula" || exit /b 1
  move /y "build\formula\*" "%STAGE%\formula\" >nul || exit /b 1
- if exist "build\formula" rmdir /s /q "build\formula"
+ if exist "build\formula" rmdir "build\formula" 2>nul
 )
 
-rem The installer carries the screenshot program, CLI, QR helper and translation model as
-rem resources. The model is optional: without it setup builds without RCDATA 218 and the
-rem installer simply does not lay down the translation model.
-rem windres ignores -I for RCDATA files, so the model is copied into build\ (or commented
-rem out when absent) and removed again by the cleanup step below.
-set "SETUP_RC=res\setup.rc"
-if not exist "%STAGE%\translation\opus-mt-en-zh-q8_0.gguf" (
- type res\setup.rc > %OBJ%\setup_nomodel.rc || exit /b 1
- echo. >> %OBJ%\setup_nomodel.rc
- echo /* IDR_TRANSLATE_MODEL RCDATA "opus-mt-en-zh-q8_0.gguf" */ >> %OBJ%\setup_nomodel.rc
- set "SETUP_RC=build\obj\setup_nomodel.rc"
-) else (
- copy /y "%STAGE%\translation\opus-mt-en-zh-q8_0.gguf" build\opus-mt-en-zh-q8_0.gguf >nul || exit /b 1
-)
-windres --input-format=rc -O coff -I res -I build -o %OBJ%\setup.res "%SETUP_RC%" || exit /b 1
-gcc %CF% -DSETUP -Wl,--subsystem,windows -o build\SnapRail_setup_amd64.exe src\start.S src\app\setup.c ^
+rem Build a local installer even when the optional translation model is absent.
+set "SETUP_MODEL_FLAGS="
+if not exist "%STAGE%\translation\opus-mt-en-zh-q8_0.gguf" set "SETUP_MODEL_FLAGS=-DSETUP_NO_TRANSLATION_MODEL"
+windres --input-format=rc -O coff -I res -I build -I "%STAGE%\translation" %SETUP_MODEL_FLAGS% -o %OBJ%\setup.res res\setup.rc || exit /b 1
+gcc %CF% -DSETUP %SETUP_MODEL_FLAGS% -Wl,--subsystem,windows -o build\SnapRail_setup_local_amd64.exe src\start.S src\app\setup.c ^
  src\app\util.c src\app\lang.c src\app\crt.c %OBJ%\setup.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -ladvapi32 -luuid -lgcc ^
  || exit /b 1
 
 rem Keep build\ to products: intermediates are moved out of the way once every product
 rem above is linked. Packaging reads build\stage and build\obj.
 for %%f in (build\*.o build\*-import.a build\*.res build\microtex-assets.zip) do if exist "%%~f" move /y "%%~f" "%OBJ%\" >nul || exit /b 1
-rem The model copy in build\ existed only for windres; the staged copy under build\stage stays.
-if exist "build\opus-mt-en-zh-q8_0.gguf" del /q "build\opus-mt-en-zh-q8_0.gguf" || exit /b 1
-
-
-for %%f in (build\SnapRail.exe build\SnapRail.com build\SnapRail_qr.exe build\SnapRail_setup_amd64.exe) do echo %%~nxf  %%~zf bytes
+for %%f in (build\SnapRail.exe build\SnapRail.com build\SnapRail_qr.exe build\SnapRail_setup_local_amd64.exe) do echo %%~nxf  %%~zf bytes

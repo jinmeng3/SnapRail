@@ -35,8 +35,7 @@ set_target_properties(SnapRail_qr PROPERTIES LINKER_LANGUAGE CXX)
 if(MINGW)
     target_link_options(SnapRail_qr PRIVATE
         -municode
-        -Wl,--subsystem,console
-        -static-libgcc
-        -static-libstdc++
+        -Wl,--subsystem,console,--no-insert-timestamp
+        -static # Include MinGW's threading runtime in the standalone helper.
     )
 endif()

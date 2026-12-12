@@ -5,6 +5,7 @@
 1 RT_MANIFEST "SnapRail.manifest"
 IDI_APP ICON "snaprail.ico"
 
+#ifndef SETUP_BOOTSTRAP
 /* the program itself, built first by build.bat */
 IDR_APP_EXE RCDATA "SnapRail.exe"
 IDR_APP_COM RCDATA "SnapRail.com"
@@ -17,8 +18,12 @@ IDR_TRANSLATE_ENGINE RCDATA "SnapRail_translate.dll"
 IDR_TRANSLATE_LICENSE RCDATA "LICENSE-Translation.txt"
 IDR_TRANSLATE_AVX2_ENGINE RCDATA "SnapRail_translate_avx2.dll"
 IDR_TRANSLATE_VULKAN_ENGINE RCDATA "SnapRail_translate_vulkan.dll"
+#ifndef SETUP_NO_TRANSLATION_MODEL
 IDR_TRANSLATE_MODEL RCDATA "opus-mt-en-zh-q8_0.gguf"
+IDR_OPUSMT_NOTICE RCDATA "third_party/translation/NOTICE-OpusMT.txt"
+#endif
 #ifdef SETUP_FORMULA_RESOURCES
+IDR_OPUSMT_LICENSE RCDATA "setup_apache-2.0.txt"
 IDR_FORMULA_ENGINE RCDATA "setup_formula_engine.dll"
 IDR_FORMULA_ENGINE_LICENSE RCDATA "setup_formula_engine_license.txt"
 IDR_FORMULA_MODEL RCDATA "setup_formula_model.gguf"
@@ -35,6 +40,24 @@ IDR_FORMULA_CRISPEMBED_LICENSE RCDATA "setup_crispembed_license.txt"
 IDR_FORMULA_NOTICE_MARKER RCDATA "setup_notice.marker"
 IDR_FORMULA_NOTICE_SHEENBIDI RCDATA "setup_notice.sheenbidi"
 IDR_FORMULA_NOTICE_TELEOCR RCDATA "setup_notice.teleocr"
+#endif
+#ifdef SETUP_PATCH
+IDR_OCR_ENGINE RCDATA "ocr/SnapRail_ocr.dll"
+IDR_OCR_ENGINE_LICENSE RCDATA "ocr/LICENSE-OCREngine.txt"
+IDR_PATCH_OCR_DET RCDATA "ocr/PP-OCRv6_tiny_det-f16.gguf"
+IDR_PATCH_OCR_REC RCDATA "ocr/PP-OCRv6_tiny_rec-f16.gguf"
+IDR_PATCH_OCR_NOTICE RCDATA "ocr/NOTICE.txt"
+IDR_PATCH_OCR_AVX2 RCDATA "ocr/cpu-avx2/SnapRail_ocr.dll"
+IDR_PATCH_OCR_VULKAN RCDATA "ocr/SnapRail_ocr_vulkan.dll"
+IDR_PATCH_FORMULA_AVX2 RCDATA "formula/cpu-avx2/SnapRail_formula.dll"
+IDR_PATCH_FORMULA_VULKAN RCDATA "formula/SnapRail_formula_vulkan.dll"
+IDR_PATCH_GGML_AVX2 RCDATA "shared-runtime/cpu-avx2/ggml.dll"
+IDR_PATCH_GGML_BASE_AVX2 RCDATA "shared-runtime/cpu-avx2/ggml-base.dll"
+IDR_PATCH_GGML_CPU_AVX2 RCDATA "shared-runtime/cpu-avx2/ggml-cpu.dll"
+IDR_PATCH_GGML_VULKAN RCDATA "shared-runtime/vulkan/ggml.dll"
+IDR_PATCH_GGML_BASE_VULKAN RCDATA "shared-runtime/vulkan/ggml-base.dll"
+IDR_PATCH_GGML_CPU_VULKAN RCDATA "shared-runtime/vulkan/ggml-cpu.dll"
+IDR_PATCH_GGML_GPU_VULKAN RCDATA "shared-runtime/vulkan/ggml-vulkan.dll"
 #endif
 /* Places and sizes only: the texts come from src/lang_text.h and the font is replaced
  * by the one of the language in use (src/app/lang.c). */
@@ -54,10 +77,11 @@ BEGIN
     DEFPUSHBUTTON   "", IDOK, 118, 106, 54, 15
     PUSHBUTTON      "", IDCANCEL, 176, 106, 54, 15
 END
+#endif
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,5,2,1
-PRODUCTVERSION 1,5,2,1
+FILEVERSION 1,5,2,2
+PRODUCTVERSION 1,5,2,2
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -65,11 +89,16 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "SnapRail setup"
-      VALUE "FileVersion", "1.5.2.1"
-      VALUE "ProductName", "SnapRail"
-      VALUE "ProductVersion", "1.5.2.1"
+#ifdef SETUP_BOOTSTRAP
+      VALUE "FileDescription", "SnapRail update bootstrap"
       VALUE "OriginalFilename", "SnapRail_setup_amd64.exe"
+#else
+      VALUE "FileDescription", "SnapRail setup"
+      VALUE "OriginalFilename", "SnapRail_setup_full_amd64.exe"
+#endif
+      VALUE "FileVersion", "1.5.2.2"
+      VALUE "ProductName", "SnapRail"
+      VALUE "ProductVersion", "1.5.2.2"
       VALUE "LegalCopyright", "MIT License"
     END
   END

@@ -3,6 +3,9 @@
 
 #include <stddef.h>
 
+#define SNAPRAIL_OCR_MAX_DIM 32768
+#define SNAPRAIL_OCR_MAX_PIXELS (64u * 1024u * 1024u)
+
 #if defined(_WIN32) && defined(SNAPRAIL_OCR_BUILD)
 #define SNAPRAIL_OCR_API __declspec(dllexport)
 #else
@@ -38,8 +41,8 @@ SNAPRAIL_OCR_API void SnapRail_ocr_free(void *context);
 SNAPRAIL_OCR_API const SnapRailOcrResult *SnapRail_ocr_run(void *context, const char *bitmap_path, int *count);
 /* Top-down BGRA, alpha ignored. stride_bytes >= width*4; data_bytes must
    include the last visible row (its trailing padding is optional). Pixels
-   are borrowed only during this call. Dimensions must be 1..32768 and total
-   RGB bytes must fit INT_MAX. Result lifetime/error contract matches run. */
+   are borrowed only during this call. Dimensions must be 1..32768, with at
+   most 64 Mi pixels. Result lifetime/error contract matches run. */
 SNAPRAIL_OCR_API const SnapRailOcrResult *SnapRail_ocr_run_bgra(void *context,
     const unsigned char *pixels, int width, int height,
     size_t stride_bytes, size_t data_bytes, int *count);

@@ -44,7 +44,8 @@ SnapRail fork 自 [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite
 
 | 文件 | 内容 |
 | --- | --- |
-| `SnapRail_setup_amd64.exe` | Windows 安装版，预装二维码和 FormulaNet 通用 CPU 后端 |
+| `SnapRail_setup_full_amd64.exe` | Windows 完整安装包，预装二维码和 FormulaNet 通用 CPU 后端 |
+| `SnapRail_setup_amd64.exe` | Windows 联网安装程序，启动后下载完整安装包 |
 | `SnapRail_<version>_portable_QR_x64.zip` | 二维码专用便携版 |
 | `SnapRail_<version>_portable_OCR_Translation_FormulaNet_CPU_x64.zip` | 通用 CPU 便携版，包含 OCR、英译中和公式识别 |
 | `SnapRail_<version>_portable_OCR_Translation_FormulaNet_AVX2_x64.zip` | AVX2 便携版，包含 OCR、英译中和公式识别 |

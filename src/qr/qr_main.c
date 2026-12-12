@@ -17,6 +17,13 @@
 #include "pixel_ops.h"
 
 #define MAX_PIXELS (16u * 1024u * 1024u)
+#define MAX_DIMENSION 32768u
+
+static bool valid_dimensions(UINT width, UINT height)
+{
+    return width && height && width <= MAX_DIMENSION && height <= MAX_DIMENSION &&
+           (uint64_t)width * height <= MAX_PIXELS;
+}
 
 typedef struct {
     uint32_t *pixels;
@@ -43,16 +50,15 @@ static HRESULT image_load(const WCHAR *path, Image *im)
     if (SUCCEEDED(hr))
         hr = IWICBitmapDecoder_GetFrame(decoder, 0, &frame);
     if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameDecode_GetSize(frame, &im->width, &im->height);
+    if (SUCCEEDED(hr) && !valid_dimensions(im->width, im->height))
+        hr = E_INVALIDARG;
+    if (SUCCEEDED(hr))
         hr = IWICImagingFactory_CreateFormatConverter(factory, &converter);
     if (SUCCEEDED(hr))
         hr = IWICFormatConverter_Initialize(converter, (IWICBitmapSource *)frame,
                     &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, NULL, 0.0,
                     WICBitmapPaletteTypeCustom);
-    if (SUCCEEDED(hr))
-        hr = IWICBitmapSource_GetSize((IWICBitmapSource *)converter, &im->width, &im->height);
-    if (SUCCEEDED(hr) && (!im->width || !im->height ||
-            (uint64_t)im->width * im->height > MAX_PIXELS || im->width > INT_MAX / 4))
-        hr = E_INVALIDARG;
     if (SUCCEEDED(hr)) {
         im->pixels = malloc((size_t)im->width * im->height * sizeof(*im->pixels));
         if (!im->pixels)
@@ -72,7 +78,7 @@ static HRESULT image_load(const WCHAR *path, Image *im)
 
 static HRESULT image_read_raw(UINT width, UINT height, Image *im)
 {
-    if (!width || !height || (uint64_t)width * height > MAX_PIXELS || width > INT_MAX / 4)
+    if (!valid_dimensions(width, height))
         return E_INVALIDARG;
     im->width = width;
     im->height = height;
@@ -178,7 +184,8 @@ int wmain(int argc, WCHAR **argv)
     if (raw) {
         WCHAR *endw = NULL, *endh = NULL;
         unsigned long width = wcstoul(argv[2], &endw, 10), height = wcstoul(argv[3], &endh, 10);
-        if (!*argv[2] || *endw || !*argv[3] || *endh || width > UINT_MAX || height > UINT_MAX)
+        if (*argv[2] < L'0' || *argv[2] > L'9' || *endw ||
+            *argv[3] < L'0' || *argv[3] > L'9' || *endh)
             return 2;
         Image im = {0};
         HRESULT hr = image_read_raw((UINT)width, (UINT)height, &im);

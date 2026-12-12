@@ -8,13 +8,27 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
-VERSION_RE = re.compile(r"\d+(?:\.\d+){3}\Z")
-ENTRY_RE = re.compile(r'\{\s*(IDR_[A-Z0-9_]+)\s*,\s*L"([^\"]+)"\s*\}')
+VERSION_RE = re.compile(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){3}\Z")
+ENTRY_RE = re.compile(r'\{\s*(IDR_[A-Z0-9_]+)\s*,\s*L"([^"]+)"\s*(?:, true)?\s*\}')
 RESOURCE_RE = re.compile(r'^\s*(IDR_[A-Z0-9_]+)\s+RCDATA\s+"([^"]+)"\s*$', re.MULTILINE)
 MAX_PATCH_SIZE = 256 * 1024 * 1024
+
+
+class PatchTooLarge(ValueError):
+    pass
+
+
+def version_parts(version: str) -> tuple[int, ...]:
+    if not VERSION_RE.fullmatch(version):
+        raise ValueError("Versions must have four canonical numeric components")
+    parts = tuple(map(int, version.split(".")))
+    if max(parts) > 65535:
+        raise ValueError("Version components must fit Windows version resources")
+    return parts
 
 
 def sha256_stream(stream) -> tuple[str, int]:
@@ -28,11 +42,13 @@ def sha256_stream(stream) -> tuple[str, int]:
 
 def entries_by_lower(zip_file: zipfile.ZipFile) -> dict[str, str]:
     entries: dict[str, str] = {}
-    for name in zip_file.namelist():
-        key = name.replace("\\", "/").casefold()
+    for entry in zip_file.infolist():
+        if entry.is_dir():
+            continue
+        key = entry.filename.replace("\\", "/").casefold()
         if key in entries:
-            raise ValueError(f"Case-insensitive duplicate path in package: {name}")
-        entries[key] = name
+            raise ValueError(f"Case-insensitive duplicate path in package: {entry.filename}")
+        entries[key] = entry.filename
     return entries
 
 
@@ -52,6 +68,8 @@ def read_kfiles(source: str) -> list[tuple[str, str]]:
         raise ValueError("kFiles[] is empty or has an unsupported format")
     if len({resource_id for resource_id, _ in result}) != len(result):
         raise ValueError("Duplicate resource id in kFiles[]")
+    if len({package_path(name).casefold() for _, name in result}) != len(result):
+        raise ValueError("Duplicate destination in kFiles[]")
     return result
 
 
@@ -63,8 +81,8 @@ def main() -> int:
     parser.add_argument("--target-zip", required=True, type=Path)
     args = parser.parse_args()
 
-    if not VERSION_RE.fullmatch(args.base_version) or not VERSION_RE.fullmatch(args.target_version):
-        raise ValueError("Versions must have four numeric components")
+    if version_parts(args.base_version) >= version_parts(args.target_version):
+        raise ValueError("Base version must be older than the target version")
 
     root = Path(__file__).resolve().parent
     common = (root / "src/common.h").read_text(encoding="utf-8")
@@ -80,18 +98,24 @@ def main() -> int:
         if resource_id not in resource_names:
             raise ValueError(f"No RCDATA entry for {resource_id} in res/setup.rc")
 
-    work = root / "build/obj/update-patch"
-    if work.exists():
-        shutil.rmtree(work)
-    payload = work / "payload"
-    payload.mkdir(parents=True)
-    dist = root / "build/dist"
-    dist.mkdir(parents=True, exist_ok=True)
+    obj = root / "build/obj"
+    obj.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="update-patch-", dir=obj) as work:
+        build_patch(args, root, Path(work), setup_rc, files)
+    return 0
 
+
+def build_patch(
+    args: argparse.Namespace, root: Path, work: Path, setup_rc: str, files: list[tuple[str, str]],
+) -> None:
+    payload = work / "payload"
+    payload.mkdir()
     changed: set[str] = set()
     with zipfile.ZipFile(args.base_zip) as base_zip, zipfile.ZipFile(args.target_zip) as target_zip:
         base_entries = entries_by_lower(base_zip)
         target_entries = entries_by_lower(target_zip)
+        if "snaprail.exe" not in base_entries:
+            raise ValueError("Base package is missing SnapRail.exe")
         for resource_id, destination in files:
             rel = package_path(destination).casefold()
             base_name = base_entries.get(rel)
@@ -105,6 +129,8 @@ def main() -> int:
                 base_hash, base_size = None, None
             with target_zip.open(target_name) as target_file:
                 target_hash, target_size = sha256_stream(target_file)
+            if not target_size:
+                raise ValueError(f"Package has an empty installer-managed file: {destination}")
             if base_name is not None and base_hash == target_hash and base_size == target_size:
                 continue
             output = payload / f"{resource_id}.bin"
@@ -124,7 +150,7 @@ def main() -> int:
             continue
         resource_id = match.group(1)
         if resource_id in changed:
-            rc_lines.append(f'{resource_id} RCDATA "update-patch/payload/{resource_id}.bin"')
+            rc_lines.append(f'{resource_id} RCDATA "payload/{resource_id}.bin"')
             seen.add(resource_id)
         else:
             rc_lines.append(f"/* {line.strip()} */")
@@ -132,37 +158,32 @@ def main() -> int:
         missing = ", ".join(sorted(changed - seen))
         raise ValueError(f"Patch resources were not generated in setup.rc: {missing}")
 
-    (work / "setup.rc").write_text("\n".join(rc_lines) + "\n", encoding="utf-8")
-    (root / "build/obj/setup_patch_version.h").write_text(
-        f'#define PATCH_BASE_VERSION L"{args.base_version}"\n', encoding="ascii"
-    )
+    resource_script = work / "setup.rc"
+    resource_script.write_text("\n".join(rc_lines) + "\n", encoding="utf-8")
+    (work / "setup_patch_version.h").write_text(f'#define PATCH_BASE_VERSION L"{args.base_version}"\n', encoding="ascii")
 
-    res_file = root / "build/obj/setup_patch.res"
-    exe_name = f"SnapRail_patch_{args.target_version}_from_{args.base_version}.exe"
-    exe_path = dist / exe_name
-    exe_tmp = dist / f"{exe_name}.new"
-    manifest_path = dist / f"SnapRail_patch_{args.target_version}_from_{args.base_version}.manifest"
-    exe_path.unlink(missing_ok=True)
-    exe_tmp.unlink(missing_ok=True)
-    manifest_path.unlink(missing_ok=True)
+    res_file = work / "setup_patch.res"
+    stem = f"SnapRail_patch_{args.target_version}_from_{args.base_version}"
+    exe_tmp = work / f"{stem}.exe"
+    manifest_tmp = work / f"{stem}.manifest"
     subprocess.run(
         [
-            "windres", "--input-format=rc", "-O", "coff", "-I", "res", "-I", "build/obj",
-            "-DSETUP_FORMULA_RESOURCES", "-o", str(res_file), "build/obj/update-patch/setup.rc",
+            "windres", "--input-format=rc", "-O", "coff", "-I", "res", "-I", str(work),
+            "-DSETUP_FORMULA_RESOURCES", "-DSETUP_PATCH", "-o", str(res_file), str(resource_script),
         ],
         cwd=root,
         check=True,
     )
     subprocess.run(
         [
-            "gcc", "-Isrc", "-Isrc/app", "-Ires", "-Ibuild/obj", "-std=c11", "-Os", "-Wall", "-Wextra",
+            "gcc", "-Isrc", "-Isrc/app", "-Ires", "-I", str(work), "-std=c11", "-Os", "-Wall", "-Wextra",
             "-Wno-unused-parameter", "-Wno-missing-field-initializers", "-D_WIN32_WINNT=0x0A00", "-DWINVER=0x0A00",
             "-fno-math-errno", "-ffunction-sections", "-fdata-sections", "-fno-ident", "-DSETUP_FORMULA_RESOURCES",
             "-DSETUP_PATCH", "-DSETUP", "-Wl,--subsystem,windows", "-o", str(exe_tmp), "src/start.S",
             "src/app/setup.c", "src/app/util.c", "src/app/lang.c", "src/app/crt.c", str(res_file), "-nostdlib",
             "-nostartfiles", "-e", "start", "-s", "-Wl,--gc-sections", "-Wl,--nxcompat", "-Wl,--dynamicbase",
             "-Wl,--high-entropy-va", "-lkernel32", "-luser32", "-lgdi32", "-lole32", "-lshell32", "-lshlwapi",
-            "-luuid", "-lgcc",
+            "-luuid", "-lversion", "-lgcc",
         ],
         cwd=root,
         check=True,
@@ -171,9 +192,7 @@ def main() -> int:
     with exe_tmp.open("rb") as exe_file:
         digest, size = sha256_stream(exe_file)
     if size > MAX_PATCH_SIZE:
-        exe_tmp.unlink(missing_ok=True)
-        raise ValueError(f"Patch installer exceeds the updater limit ({size} bytes)")
-    exe_tmp.replace(exe_path)
+        raise PatchTooLarge(f"Patch installer exceeds the updater limit ({size} bytes)")
     manifest = (
         "SNAPRAIL-PATCH/1\n"
         f"base={args.base_version}\n"
@@ -181,18 +200,22 @@ def main() -> int:
         f"size={size}\n"
         f"sha256={digest}\n"
     )
-    manifest_tmp = manifest_path.with_name(manifest_path.name + ".new")
     manifest_tmp.write_text(manifest, encoding="ascii", newline="\n")
-    manifest_tmp.replace(manifest_path)
+    dist = root / "build/dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    exe_tmp.replace(dist / exe_tmp.name)
+    manifest_tmp.replace(dist / manifest_tmp.name)
     print(f"Patch base: {args.base_version}; target: {args.target_version}")
     print(f"Changed resources ({len(changed)}): {', '.join(sorted(changed))}")
     print(f"Patch installer: {size} bytes; SHA-256 {digest}")
-    return 0
 
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
+    except PatchTooLarge as error:
+        print(f"Patch omitted: {error}", file=sys.stderr)
+        raise SystemExit(3)
     except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Patch packaging failed: {error}", file=sys.stderr)
         raise SystemExit(1)

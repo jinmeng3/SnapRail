@@ -1,23 +1,18 @@
-/* SnapRail_setup_amd64.exe: the installer.
+/* SnapRail_setup_full_amd64.exe: the installer.
  *
- * Per-user (no admin, no UAC), no registry. Copies the two program files that are
- * embedded as resources into the install folder, adds a Start menu folder (SnapRail and
- * its uninstaller), optionally the Startup shortcut, then starts SnapRail. The new files
- * are written first (*.new); only then is a running SnapRail closed and both files
- * swapped in, or neither. Replaced files are moved aside as *.old (allowed even while
- * they run); SnapRail deletes them on its next start.
+ * Per-user (no admin, no UAC), no registry. Copies embedded resources into the install
+ * folder, adds Start menu and optional Startup shortcuts, then starts SnapRail.
+ * The new files are written first (*.new); only then is a running SnapRail closed
+ * and the files swapped in. Replaced files are moved aside as *.old.
  *
  * The install folder: the one given with /D=, else where SnapRail is installed already
  * (the folder its Start menu shortcut points into), else %LOCALAPPDATA%\Programs\SnapRail.
  * A first install may choose another folder in the window; an installation is replaced
  * where it is (to move it, uninstall it first).
  *
- *   SnapRail_setup_amd64.exe            window: the folder, and two checkboxes: start with
- *                                           Windows, and the text recognition module (off unless
- *                                           ticked: SnapRail then downloads it, in its preferences)
- *   SnapRail_setup_amd64.exe /S         silent; a fresh install turns start with Windows on
- *   SnapRail_setup_amd64.exe /update    silent, keeps the current choice
- *   SnapRail_setup_amd64.exe /portable-update silent, replaces existing files in place
+ *   /S                  silent; a fresh install turns start with Windows on
+ *   /update             silent, keeps the current choice
+ *   /portable-update    silent, replaces existing files in place
  *   ... "/D=C:\some folder\SnapRail"        into that folder (a whole path, not a drive alone)
  * Exit code 0 = installed, 1 = failed or cancelled.
  *
@@ -29,6 +24,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #ifdef SETUP_PATCH
+#include <winver.h>
 #include "setup_patch_version.h"
 #endif
 
@@ -36,10 +32,16 @@ static struct {
     WCHAR dir[MAX_PATH], exe[MAX_PATH];
     HFONT title_font;
     bool done;
-    bool portable_update;
+    bool portable_cli;
 } I;
 
 static bool exists(const WCHAR *p) { return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
+
+static bool file_exists(const WCHAR *p)
+{
+    DWORD attrs = GetFileAttributesW(p);
+    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
 
 static bool join(WCHAR *out, const WCHAR *a, const WCHAR *b)
 {
@@ -103,24 +105,9 @@ static bool set_dir(const WCHAR *dir)
 /* Find the current SnapRail installation from its Start menu shortcut. */
 static bool installed_dir(WCHAR *dir)
 {
-    WCHAR menu[MAX_PATH], lnk[MAX_PATH], exe[MAX_PATH] = L"";
-    if (!special(CSIDL_PROGRAMS, MENU_FOLDER, menu) || !join(lnk, menu, MENU_APP_LNK) || !exists(lnk))
+    if (!install_find_exe(dir))
         return false;
-    IShellLinkW *sl = NULL;
-    IPersistFile *pf = NULL;
-    if (SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) {
-        if (SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
-            if (FAILED(IPersistFile_Load(pf, lnk, STGM_READ)) || IShellLinkW_GetPath(sl, exe, MAX_PATH, NULL, SLGP_RAWPATH) != S_OK)
-                exe[0] = 0;
-            IPersistFile_Release(pf);
-        }
-        IShellLinkW_Release(sl);
-    }
-    WCHAR *name = wcsrchr(exe, L'\\');
-    if (!name || lstrcmpiW(name + 1, L"SnapRail.exe") || !exists(exe))
-        return false;
-    *name = 0;
-    lstrcpyW(dir, exe);
+    *wcsrchr(dir, L'\\') = 0;
     return true;
 }
 
@@ -170,12 +157,10 @@ static void stop_running(void)
     HANDLE p = pid ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : NULL;
     if (!p)
         return;
-    WCHAR exe[MAX_PATH], old_exe[MAX_PATH];
+    WCHAR exe[MAX_PATH];
     DWORD n = COUNTOF(exe);
-    bool found = QueryFullProcessImageNameW(p, 0, exe, &n);
-    bool same = found && CompareStringOrdinal(exe, -1, I.exe, -1, TRUE) == CSTR_EQUAL;
-    if (found && !same && join(old_exe, I.dir, L"SnapRail.exe"))
-        same = CompareStringOrdinal(exe, -1, old_exe, -1, TRUE) == CSTR_EQUAL;
+    bool same = QueryFullProcessImageNameW(p, 0, exe, &n) &&
+                CompareStringOrdinal(exe, -1, I.exe, -1, TRUE) == CSTR_EQUAL;
     if (!same) {
         CloseHandle(p);
         return;
@@ -193,6 +178,7 @@ static void stop_running(void)
 static const struct {
     int id;
     const WCHAR *name;
+    bool update_existing;
 } kFiles[] = {{IDR_APP_EXE, L"SnapRail.exe"}, {IDR_APP_COM, L"SnapRail.com"},
               {IDR_APP_QR, L"SnapRail_qr.exe"}, {IDR_QR_LICENSE, L"LICENSE-ZXing.txt"},
               {IDR_MICROTEX_LICENSE, L"LICENSE-MicroTeX.txt"}, {IDR_TINYXML2_LICENSE, L"LICENSE-TinyXML2.txt"},
@@ -200,40 +186,54 @@ static const struct {
               {IDR_TRANSLATE_AVX2_ENGINE, L"translation\\cpu-avx2\\SnapRail_translate.dll"},
               {IDR_TRANSLATE_VULKAN_ENGINE, L"translation\\vulkan\\SnapRail_translate.dll"},
               {IDR_TRANSLATE_LICENSE, L"translation\\LICENSE-Translation.txt"},
-              {IDR_TRANSLATE_MODEL, L"translation\\opus-mt-en-zh-q8_0.gguf"}
+#ifndef SETUP_NO_TRANSLATION_MODEL
+              {IDR_TRANSLATE_MODEL, L"translation\\opus-mt-en-zh-q8_0.gguf"},
+              {IDR_OPUSMT_NOTICE, L"translation\\NOTICE-OpusMT.txt"},
+#endif
 #ifdef SETUP_FORMULA_RESOURCES
-              , {IDR_FORMULA_ENGINE, L"formula\\SnapRail_formula.dll"}
-              , {IDR_FORMULA_ENGINE_LICENSE, L"formula\\LICENSE-FormulaEngine.txt"}
-              , {IDR_FORMULA_MODEL, L"formula\\texo-distill-q8_0.gguf"}
-              , {IDR_FORMULA_CRISPEMBED, L"shared-runtime\\cpu-generic\\crispembed.dll"}
-              , {IDR_FORMULA_GGML, L"shared-runtime\\cpu-generic\\ggml.dll"}
-              , {IDR_FORMULA_GGML_BASE, L"shared-runtime\\cpu-generic\\ggml-base.dll"}
-              , {IDR_FORMULA_GGML_CPU, L"shared-runtime\\cpu-generic\\ggml-cpu.dll"}
-              , {IDR_FORMULA_VCRUNTIME140, L"shared-runtime\\cpu-generic\\vcruntime140.dll"}
-              , {IDR_FORMULA_VCRUNTIME140_1, L"shared-runtime\\cpu-generic\\vcruntime140_1.dll"}
-              , {IDR_FORMULA_MSVCP140_1, L"shared-runtime\\cpu-generic\\msvcp140_1.dll"}
-              , {IDR_FORMULA_MSVCP140, L"shared-runtime\\cpu-generic\\msvcp140.dll"}
-              , {IDR_FORMULA_APACHE_LICENSE, L"shared-runtime\\cpu-generic\\Apache-2.0.txt"}
-              , {IDR_FORMULA_CRISPEMBED_LICENSE, L"shared-runtime\\cpu-generic\\LICENSE"}
-              , {IDR_FORMULA_NOTICE_MARKER, L"shared-runtime\\cpu-generic\\NOTICE.marker"}
-              , {IDR_FORMULA_NOTICE_SHEENBIDI, L"shared-runtime\\cpu-generic\\NOTICE.sheenbidi"}
-              , {IDR_FORMULA_NOTICE_TELEOCR, L"shared-runtime\\cpu-generic\\NOTICE.teleocr"}
+              {IDR_OPUSMT_LICENSE, L"translation\\LICENSE-OpusMT.txt"},
+              {IDR_FORMULA_ENGINE, L"formula\\SnapRail_formula.dll"},
+              {IDR_FORMULA_ENGINE_LICENSE, L"formula\\LICENSE-FormulaEngine.txt"},
+              {IDR_FORMULA_MODEL, L"formula\\texo-distill-q8_0.gguf"},
+              {IDR_FORMULA_CRISPEMBED, L"shared-runtime\\cpu-generic\\crispembed.dll"},
+              {IDR_FORMULA_GGML, L"shared-runtime\\cpu-generic\\ggml.dll"},
+              {IDR_FORMULA_GGML_BASE, L"shared-runtime\\cpu-generic\\ggml-base.dll"},
+              {IDR_FORMULA_GGML_CPU, L"shared-runtime\\cpu-generic\\ggml-cpu.dll"},
+              {IDR_FORMULA_VCRUNTIME140, L"shared-runtime\\cpu-generic\\vcruntime140.dll"},
+              {IDR_FORMULA_VCRUNTIME140_1, L"shared-runtime\\cpu-generic\\vcruntime140_1.dll"},
+              {IDR_FORMULA_MSVCP140_1, L"shared-runtime\\cpu-generic\\msvcp140_1.dll"},
+              {IDR_FORMULA_MSVCP140, L"shared-runtime\\cpu-generic\\msvcp140.dll"},
+              {IDR_FORMULA_APACHE_LICENSE, L"shared-runtime\\cpu-generic\\Apache-2.0.txt"},
+              {IDR_FORMULA_CRISPEMBED_LICENSE, L"shared-runtime\\cpu-generic\\LICENSE"},
+              {IDR_FORMULA_NOTICE_MARKER, L"shared-runtime\\cpu-generic\\NOTICE.marker"},
+              {IDR_FORMULA_NOTICE_SHEENBIDI, L"shared-runtime\\cpu-generic\\NOTICE.sheenbidi"},
+              {IDR_FORMULA_NOTICE_TELEOCR, L"shared-runtime\\cpu-generic\\NOTICE.teleocr"},
+#endif
+#ifdef SETUP_PATCH
+              {IDR_OCR_ENGINE, L"ocr\\SnapRail_ocr.dll", true},
+              {IDR_OCR_ENGINE_LICENSE, L"ocr\\LICENSE-OCREngine.txt", true},
+              {IDR_PATCH_OCR_DET, L"ocr\\PP-OCRv6_tiny_det-f16.gguf", true},
+              {IDR_PATCH_OCR_REC, L"ocr\\PP-OCRv6_tiny_rec-f16.gguf", true},
+              {IDR_PATCH_OCR_NOTICE, L"ocr\\NOTICE.txt", true},
+              {IDR_PATCH_OCR_AVX2, L"ocr\\cpu-avx2\\SnapRail_ocr.dll", true},
+              {IDR_PATCH_OCR_VULKAN, L"ocr\\SnapRail_ocr_vulkan.dll", true},
+              {IDR_PATCH_FORMULA_AVX2, L"formula\\cpu-avx2\\SnapRail_formula.dll", true},
+              {IDR_PATCH_FORMULA_VULKAN, L"formula\\SnapRail_formula_vulkan.dll", true},
+              {IDR_PATCH_GGML_AVX2, L"shared-runtime\\cpu-avx2\\ggml.dll", true},
+              {IDR_PATCH_GGML_BASE_AVX2, L"shared-runtime\\cpu-avx2\\ggml-base.dll", true},
+              {IDR_PATCH_GGML_CPU_AVX2, L"shared-runtime\\cpu-avx2\\ggml-cpu.dll", true},
+              {IDR_PATCH_GGML_VULKAN, L"shared-runtime\\vulkan\\ggml.dll", true},
+              {IDR_PATCH_GGML_BASE_VULKAN, L"shared-runtime\\vulkan\\ggml-base.dll", true},
+              {IDR_PATCH_GGML_CPU_VULKAN, L"shared-runtime\\vulkan\\ggml-cpu.dll", true},
+              {IDR_PATCH_GGML_GPU_VULKAN, L"shared-runtime\\vulkan\\ggml-vulkan.dll", true},
 #endif
 };
 static bool g_had[COUNTOF(kFiles)]; /* the file existed and was moved to *.old by swap() */
 
 static bool paths(int i, WCHAR *path, WCHAR *tmp, WCHAR *old)
 {
-    if (I.portable_update && i == 1) {
-        WCHAR cli[MAX_PATH];
-        if (join(cli, I.dir, L"SnapRail-cli.com") && exists(cli)) {
-            if (!join(path, I.dir, L"SnapRail-cli.com") || !join(tmp, I.dir, L"SnapRail-cli.com.new") ||
-                !join(old, I.dir, L"SnapRail-cli.com.old"))
-                return false;
-            return lstrlenW(old) < MAX_PATH;
-        }
-    }
-    if (!join(path, I.dir, kFiles[i].name) || lstrlenW(path) + 5 > MAX_PATH)
+    const WCHAR *name = I.portable_cli && kFiles[i].id == IDR_APP_COM ? L"SnapRail-cli.com" : kFiles[i].name;
+    if (!join(path, I.dir, name) || lstrlenW(path) + 5 > MAX_PATH)
         return false;
     wsprintfW(tmp, L"%s.new", path);
     wsprintfW(old, L"%s.old", path);
@@ -263,6 +263,10 @@ static bool write_new(int i)
     WCHAR path[MAX_PATH], tmp[MAX_PATH], old[MAX_PATH];
     if (!data || !size || !paths(i, path, tmp, old))
         return false;
+    *wcsrchr(path, L'\\') = 0;
+    int e = SHCreateDirectoryExW(NULL, path, NULL);
+    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS)
+        return false;
     HANDLE f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return false;
@@ -290,7 +294,7 @@ static bool swap(int i)
         MoveFileExW(old, aside, 0);
     }
     g_had[i] = exists(path);
-    if (g_had[i] && !move_retry(path, old, MOVEFILE_REPLACE_EXISTING))
+    if (g_had[i] && (!file_exists(path) || !move_retry(path, old, MOVEFILE_REPLACE_EXISTING)))
         return false;
     if (move_retry(tmp, path, 0))
         return true;
@@ -312,83 +316,82 @@ static void unswap(int i)
             Sleep(100);
 }
 
-static void delete_new(void)
+static void delete_new(const bool *staged)
 {
     WCHAR path[MAX_PATH], tmp[MAX_PATH], old[MAX_PATH];
     for (int i = 0; i < COUNTOF(kFiles); i++)
-        if (paths(i, path, tmp, old))
+        if (staged[i] && paths(i, path, tmp, old))
             DeleteFileW(tmp);
 }
 
-
+#ifdef SETUP_PATCH
+static bool patch_matches_installed(void)
+{
+    DWORD bytes = GetFileVersionInfoSizeW(I.exe, NULL);
+    void *data = bytes ? mem_alloc(bytes) : NULL;
+    VS_FIXEDFILEINFO *version = NULL;
+    UINT version_bytes = 0;
+    bool match = false;
+    if (data && GetFileVersionInfoW(I.exe, 0, bytes, data) &&
+        VerQueryValueW(data, L"\\", (void **)&version, &version_bytes) &&
+        version_bytes >= sizeof *version && version->dwSignature == VS_FFI_SIGNATURE) {
+        WCHAR base[24];
+        wsprintfW(base, L"%u.%u.%u.%u", (unsigned)HIWORD(version->dwFileVersionMS),
+                  (unsigned)LOWORD(version->dwFileVersionMS), (unsigned)HIWORD(version->dwFileVersionLS),
+                  (unsigned)LOWORD(version->dwFileVersionLS));
+        match = !lstrcmpW(base, PATCH_BASE_VERSION);
+    }
+    mem_free(data);
+    return match;
+}
+#endif
 
 /* autostart: 1 on, 0 off, -1 leave as it is. ocr: start the OCR download after install.
  * portable_update: replace only files present in the target and leave shortcuts alone. */
-static bool install(int autostart, bool ocr, bool portable_update)
+static bool install_locked(int autostart, bool ocr, bool portable_update)
 {
-    int e = SHCreateDirectoryExW(NULL, I.dir, NULL);
-    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS)
+    if (portable_update && !file_exists(I.exe))
         return false;
-    WCHAR translation_dir[MAX_PATH];
-    if (!join(translation_dir, I.dir, L"translation") ||
-        (CreateDirectoryW(translation_dir, NULL) == 0 && GetLastError() != ERROR_ALREADY_EXISTS))
+#ifdef SETUP_PATCH
+    if (!patch_matches_installed())
         return false;
-    if (!join(translation_dir, I.dir, L"translation\\cpu-avx2")) return false;
-    e = SHCreateDirectoryExW(NULL, translation_dir, NULL);
-    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return false;
-    if (!join(translation_dir, I.dir, L"translation\\vulkan")) return false;
-    e = SHCreateDirectoryExW(NULL, translation_dir, NULL);
-    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return false;
-#ifdef SETUP_FORMULA_RESOURCES
-    WCHAR component_dir[MAX_PATH];
-    if (!join(component_dir, I.dir, L"formula")) return false;
-    e = SHCreateDirectoryExW(NULL, component_dir, NULL);
-    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return false;
-    if (!join(component_dir, I.dir, L"shared-runtime\\cpu-generic")) return false;
-    e = SHCreateDirectoryExW(NULL, component_dir, NULL);
-    if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return false;
 #endif
+    WCHAR cli[MAX_PATH];
+    I.portable_cli = portable_update && join(cli, I.dir, L"SnapRail-cli.com") && file_exists(cli);
     int count = (int)COUNTOF(kFiles);
-    bool update_file[COUNTOF(kFiles)], swapped[COUNTOF(kFiles)] = {0};
+    bool staged[COUNTOF(kFiles)] = {0};
     for (int i = 0; i < count; i++) {
 #ifdef SETUP_PATCH
-        update_file[i] = FindResourceW(NULL, MAKEINTRESOURCEW(kFiles[i].id), (LPCWSTR)RT_RCDATA) != NULL;
-        if (i == 0 && !update_file[i]) {
-            delete_new();
-            return false;
-        }
-#else
-        update_file[i] = true;
+        if (kFiles[i].id != IDR_APP_EXE &&
+            !FindResourceW(NULL, MAKEINTRESOURCEW(kFiles[i].id), (LPCWSTR)RT_RCDATA))
+            continue;
 #endif
-        if (portable_update && i > 0) {
+        if (portable_update || kFiles[i].update_existing) {
             WCHAR path[MAX_PATH], tmp[MAX_PATH], old[MAX_PATH];
             if (!paths(i, path, tmp, old)) {
-                delete_new();
+                delete_new(staged);
                 return false;
             }
-            update_file[i] = update_file[i] && exists(path);
+            if (!file_exists(path))
+                continue;
         }
-        if (update_file[i] && !write_new(i)) {
-            delete_new();
+        if (!write_new(i)) {
+            delete_new(staged);
             return false;
         }
+        staged[i] = true;
     }
     stop_running();
-    bool ok = true;
-    for (int i = 0; i < count; i++) {
-        if (update_file[i]) {
-            if (!swap(i)) {
-                ok = false;
-                break;
-            }
-            swapped[i] = true;
-        }
-    }
+    int i;
+    for (i = 0; i < count; i++)
+        if (staged[i] && !swap(i))
+            break;
+    bool ok = i == count;
     if (!ok)
-        for (int i = count - 1; i >= 0; i--)
-            if (swapped[i])
+        while (i-- > 0)
+            if (staged[i])
                 unswap(i);
-    delete_new();
+    delete_new(staged);
     if (ok && !portable_update) {
         WCHAR menu[MAX_PATH], lnk[MAX_PATH];
         if (special(CSIDL_PROGRAMS, MENU_FOLDER, menu)) {
@@ -441,6 +444,21 @@ static bool install(int autostart, bool ocr, bool portable_update)
             }
         }
     }
+    return ok;
+}
+
+static bool install(int autostart, bool ocr, bool portable_update)
+{
+    HANDLE lock = CreateMutexW(NULL, FALSE, L"Local\\SnapRailSetup");
+    if (!lock)
+        return false;
+    DWORD acquired = WaitForSingleObject(lock, 0);
+    bool ok = false;
+    if (acquired == WAIT_OBJECT_0 || acquired == WAIT_ABANDONED) {
+        ok = install_locked(autostart, ocr, portable_update);
+        ReleaseMutex(lock);
+    }
+    CloseHandle(lock);
     return ok;
 }
 
@@ -543,6 +561,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     (void)show;
     int argc;
     WCHAR **argv = cmdline_split(GetCommandLineW(), &argc);
+    if (!argv)
+        return 1;
     bool silent = false, update = false, portable_update = false;
 #ifdef SETUP_PATCH
     bool patch_update = false, patch_base = false;
@@ -562,25 +582,24 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         } else if (arg_eq(argv[i], L"/patch-base=" PATCH_BASE_VERSION))
             patch_base = true;
 #endif
-        else if ((argv[i][0] == L'/' || argv[i][0] == L'-') && (argv[i][1] | 32) == L'd' && argv[i][2] == L'=')
+        else if (lstrlenW(argv[i]) >= 3 && (argv[i][0] == L'/' || argv[i][0] == L'-') &&
+                 (argv[i][1] | 32) == L'd' && argv[i][2] == L'=')
             given = argv[i] + 3;
     }
-    I.portable_update = portable_update;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     WCHAR dir[MAX_PATH], ini[MAX_PATH];
-    if (given) { /* a folder that cannot be one is an error, not a reason to install somewhere else */
-        if (!set_dir(given))
-            return 1;
-    } else if (!installed_dir(dir) || !set_dir(dir)) {
-        if (!ExpandEnvironmentStringsW(INSTALL_DIR, dir, MAX_PATH) || dir[0] == L'%' || !set_dir(dir))
-            return 1;
+    bool selected = given ? set_dir(given) : !portable_update && installed_dir(dir) && set_dir(dir);
+    if (!selected && !given && !portable_update) {
+        DWORD n = ExpandEnvironmentStringsW(INSTALL_DIR, dir, COUNTOF(dir));
+        selected = n > 0 && n <= COUNTOF(dir) && dir[0] != L'%' && set_dir(dir);
     }
+    mem_free(argv);
+    if (!selected)
+        return 1;
     lang_init(join(ini, I.dir, L"SnapRail.ini") ? ini : L"");
 #ifdef SETUP_PATCH
-    if (!patch_update || !patch_base) {
-        MessageBoxW(NULL, T(S_FAILED), T(S_CAPTION), MB_OK | MB_ICONERROR);
+    if (!patch_update || !patch_base)
         return 1;
-    }
 #endif
     if (silent || update || portable_update)
         return install(update || portable_update || exists(I.exe) ? -1 : 1, false, portable_update) ? 0 : 1;

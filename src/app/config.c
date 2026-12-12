@@ -151,7 +151,8 @@ int name_format(int name, const SYSTEMTIME *t, WCHAR *out)
 /* The file's text and a 0 after it (mem_alloc gives zeros); NULL or empty when it cannot be read. */
 static char *ini_text(const WCHAR *path)
 {
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, 0, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return NULL;
     DWORD size = GetFileSize(f, NULL), n = 0;
@@ -279,16 +280,24 @@ bool config_save(const Config *c)
     int n = WideCharToMultiByte(CP_UTF8, 0, s.p, s.n, NULL, 0, NULL, NULL);
     char *b = n > 0 ? mem_alloc((size_t)n) : NULL;
     bool ok = false;
-    if (b) {
-        WideCharToMultiByte(CP_UTF8, 0, s.p, s.n, b, n, NULL, NULL);
-        HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        DWORD w = 0;
-        if (f != INVALID_HANDLE_VALUE) {
-            ok = WriteFile(f, b, (DWORD)n, &w, NULL) && w == (DWORD)n;
-            CloseHandle(f);
+    if (b && WideCharToMultiByte(CP_UTF8, 0, s.p, s.n, b, n, NULL, NULL) == n) {
+        WCHAR dir[MAX_PATH], tmp[MAX_PATH];
+        lstrcpynW(dir, path, (int)(wcsrchr(path, L'\\') - path) + 2);
+        /* Publish only after the entire file has been written. */
+        if (GetTempFileNameW(dir, L"sri", 0, tmp)) {
+            HANDLE f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            DWORD w = 0;
+            if (f != INVALID_HANDLE_VALUE) {
+                ok = WriteFile(f, b, (DWORD)n, &w, NULL) && w == (DWORD)n && FlushFileBuffers(f);
+                CloseHandle(f);
+            }
+            if (ok)
+                ok = MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+            if (!ok)
+                DeleteFileW(tmp);
         }
-        mem_free(b);
     }
+    mem_free(b);
     str_free(&s);
     return ok;
 }

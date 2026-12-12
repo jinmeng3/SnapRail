@@ -161,6 +161,8 @@ static void rack_insert(Pin *p, int at)
     memmove(P.rack_items + at + 1, P.rack_items + at, (size_t)(P.rack_count - at) * sizeof *P.rack_items);
     P.rack_items[at] = p;
     P.rack_count++;
+    if (P.rack_selected >= at)
+        P.rack_selected++;
     p->stored = true;
     rack_reindex(at);
 }
@@ -181,6 +183,15 @@ static int rack_remove(Pin *p)
     }
     memmove(P.rack_items + at, P.rack_items + at + 1, (size_t)(P.rack_count - at - 1) * sizeof *P.rack_items);
     P.rack_count--;
+    if (P.rack_selected > at)
+        P.rack_selected--;
+    else if (P.rack_selected == at)
+        P.rack_selected = MINI(at, P.rack_count - 1);
+    if (P.rack_down == p->hwnd) {
+        P.rack_down = NULL;
+        P.rack_pressed = -1;
+        P.rack_reorder = false;
+    }
     p->stored = false;
     p->rack_index = -1;
     rack_reindex(at);
@@ -514,6 +525,7 @@ static void rack_context(Pin *p, POINT at)
 static void rack_restore(Pin *p)
 {
     rack_remove(p);
+    img_destroy(&p->thumb);
     RECT r = p->restore_rect;
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi);
@@ -1358,11 +1370,8 @@ static LRESULT CALLBACK rack_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             Pin *p = rack_at(P.rack_selected);
             if (p && wp == VK_RETURN)
                 rack_restore(p);
-            else if (p) {
+            else if (p)
                 DestroyWindow(p->hwnd);
-                P.rack_selected = MINI(P.rack_selected, rack_count() - 1);
-                rack_refresh();
-            }
         }
         return 0;
     }
@@ -1498,13 +1507,16 @@ static void label_changed(Pin *p, RECT place)
 static void flash_label(Pin *p, const WCHAR *text)
 {
     lstrcpynW(p->label, text, COUNTOF(p->label));
+    int len = lstrlenW(p->label);
+    if (len && p->label[len - 1] == L'\n')
+        p->label[--len] = 0;
     float s = pin_scale(p);
     int pad = (int)lroundf(6.f * s);
     HDC dc = GetDC(p->hwnd);
     HFONT f = label_font(s);
     HGDIOBJ of = SelectObject(dc, f);
     SIZE sz = {0, 0};
-    GetTextExtentPoint32W(dc, p->label, lstrlenW(p->label), &sz);
+    GetTextExtentPoint32W(dc, p->label, len, &sz);
     SelectObject(dc, of);
     DeleteObject(f);
     ReleaseDC(p->hwnd, dc);
@@ -1556,8 +1568,8 @@ static void set_alpha(Pin *p, int pct)
 
 static void pin_copy(Pin *p)
 {
-    clip_put_image(P.daemon, p->img.px, p->img.w, p->img.w, p->img.h);
-    flash_label(p, T(PIN_COPIED));
+    bool copied = clip_put_image(P.daemon, p->img.px, p->img.w, p->img.w, p->img.h);
+    flash_label(p, copied ? T(PIN_COPIED) : T(COPY_FAILED));
 }
 
 static void pin_free(Pin *p)
@@ -1586,6 +1598,8 @@ static void pin_save(Pin *p)
 static void pin_menu(Pin *p, POINT at)
 {
     HMENU m = CreatePopupMenu();
+    if (!m)
+        return;
     AppendMenuW(m, MF_STRING, CM_COPY, T(PM_COPY));
     AppendMenuW(m, MF_STRING, CM_SAVE, T(PM_SAVE));
     if (ocr_there)
@@ -1604,9 +1618,9 @@ static void pin_menu(Pin *p, POINT at)
     SetForegroundWindow(h);
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, at.x, at.y, 0, h, NULL);
     DestroyMenu(m);
-    PostMessageW(h, WM_NULL, 0, 0);
-    if (!IsWindow(h))
+    if (pin_of(h) != p)
         return;
+    PostMessageW(h, WM_NULL, 0, 0);
     switch (cmd) {
     case CM_COPY: pin_copy(p); break;
     case CM_SAVE: pin_save(p); break;
@@ -1998,9 +2012,9 @@ void pin_toggle_all(void)
         P.rack_peek_until = GetTickCount64() + RACK_PEEK_MS;
         rack_set_revealed(true, false);
         rack_refresh();
-    } else if (P.list) {
-        pin_reveal(P.list, NULL);
     }
+    if (!any_visible && P.list)
+        pin_reveal(P.list, NULL);
 }
 
 void pin_close_all(void)

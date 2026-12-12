@@ -1,5 +1,5 @@
 /* The screenshot editor's CrispEmbed formula command uses an isolated helper process,
- * keeping the model runtime out of the capture process. The helper exits after 60 s idle. */
+ * keeping the model runtime out of the capture process. */
 #include "common.h"
 #include "config.h"
 #include "formula.h"
@@ -12,8 +12,6 @@
 extern uint8_t O[];
 extern bool formula_installed(void);
 
-#define FORMULA_MAX_PIXELS 16000000u
-#define FORMULA_OUTPUT_CAP 65536
 #define OI32(f) (*(int32_t *)(O + (f)))
 #define ORC(f) ((RECT *)(O + (f)))
 uint8_t formula_there;
@@ -65,18 +63,15 @@ static FormulaHost formula_host;
 static FormulaJob *current_job; /* UI thread only; also guards nested toolbar commands. */
 static WCHAR *last_formula;
 static RECT last_formula_sel;
-static double last_formula_grab_ms;
-static const uint8_t *last_formula_bits;
+static uint64_t last_formula_session;
 bool formula_scan(void);
 
 static bool formula_current(void)
 {
     if (!ov_active() || OI32(OV_PHASE) != PH_EDIT) return false;
-    const Shot *shot = (const Shot *)(O + OV_SHOT);
-    const uint8_t *bits = shot->ntile ? shot->tile[0].bits : NULL;
     RECT selection = *ORC(OV_SEL);
-    return last_formula && last_formula_grab_ms == shot->grab_ms &&
-        last_formula_bits == bits && !memcmp(&last_formula_sel, &selection, sizeof selection);
+    return last_formula && last_formula_session == ov_session_id() &&
+           !memcmp(&last_formula_sel, &selection, sizeof selection);
 }
 
 static void formula_host_close(bool terminate)
@@ -136,7 +131,8 @@ static bool formula_host_start(const WCHAR *exe)
     si.hStdOutput = child_out;
     si.hStdError = errors;
     PROCESS_INFORMATION pi = {0};
-    if (!CreateProcessW(exe, command, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) goto done;
+    const HANDLE inherited[] = {child_in, child_out, errors};
+    if (!spawn_inheriting(exe, command, &si, inherited, COUNTOF(inherited), CREATE_NO_WINDOW, &pi)) goto done;
     formula_host.process = pi.hProcess;
     CloseHandle(pi.hThread);
     ok = true;
@@ -231,7 +227,8 @@ bool formula_scan(void)
     const Shot *shot = (const Shot *)(O + OV_SHOT);
     RECT r = *ORC(OV_SEL);
     int w = r.right - r.left, h = r.bottom - r.top;
-    if (w <= 0 || h <= 0 || (uint64_t)w * h > FORMULA_MAX_PIXELS) {
+    if (w <= 0 || h <= 0 || (unsigned)w > FORMULA_MAX_DIM || (unsigned)h > FORMULA_MAX_DIM ||
+        (uint64_t)w * h > FORMULA_MAX_PIXELS) {
         formula_notice(owner, T(F_ERROR), MB_ICONERROR);
         return false;
     }
@@ -263,10 +260,11 @@ bool formula_scan(void)
         formula_wait(owner, j->worker);
         CloseHandle(j->worker);
         j->worker = NULL;
-        if (j->response || j->too_long || attempt || ov_session_id() != j->session)
+        if (j->response || j->too_long || attempt || !ov_active() || ov_session_id() != j->session ||
+            !rect_eq(&r, ORC(OV_SEL)))
             break;
     }
-    if (ov_session_id() != j->session) {
+    if (!ov_active() || ov_session_id() != j->session || !rect_eq(&r, ORC(OV_SEL))) {
         failed = false;
         goto cleanup;
     }
@@ -281,14 +279,14 @@ bool formula_scan(void)
     WCHAR *text = chars > 0 ? mem_alloc((size_t)(chars + 1) * sizeof(WCHAR)) : NULL;
     if (!text) goto cleanup;
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, j->text, (int)j->used, text, chars) == chars) {
+        text[chars] = 0;
         formula_compact(text);
         if (clip_put_text(owner, text)) {
             copied = true;
             mem_free(last_formula);
             last_formula = text;
             last_formula_sel = r;
-            last_formula_grab_ms = shot->grab_ms;
-            last_formula_bits = shot->ntile ? shot->tile[0].bits : NULL;
+            last_formula_session = j->session;
             text = NULL;
             failed = false;
         }
@@ -296,7 +294,7 @@ bool formula_scan(void)
     mem_free(text);
 
 cleanup:
-    if (ov_session_id() != j->session) failed = false;
+    if (!ov_active() || ov_session_id() != j->session || !rect_eq(&r, ORC(OV_SEL))) failed = false;
     if (j->pixels) VirtualFree(j->pixels, 0, MEM_RELEASE);
     if (j->worker) CloseHandle(j->worker);
     mem_free(j);

@@ -46,11 +46,21 @@ jobs:
           Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
 
       - name: Install MinGW-w64 toolchain
+        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
           update: true
           install: mingw-w64-x86_64-gcc
+
+      - name: Add MinGW-w64 to PATH
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $bin = Join-Path $env:MSYS2_LOCATION 'mingw64/bin'
+          if (-not (Test-Path (Join-Path $bin 'gcc.exe'))) { throw "Missing MinGW-w64 compiler in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
 
       - name: Install Ninja
         run: choco install ninja --yes --no-progress
@@ -88,29 +98,60 @@ jobs:
       - name: Build SnapRail
         run: cmd /c build.bat
 
+      - name: Verify standalone QR helper
+        shell: pwsh
+        run: |
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          $qr = Start-Process -FilePath (Resolve-Path build/SnapRail_qr.exe) `
+            -ArgumentList '--raw', '0', '0' -NoNewWindow -Wait -PassThru
+          if ($qr.ExitCode -ne 1) {
+            throw "QR helper could not reject an empty frame on the Windows system PATH (exit $($qr.ExitCode))"
+          }
+
       - name: Package release files
         run: cmd /c package-all.bat
 
       - name: Package incremental update
+        id: patch
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          TARGET_VERSION: ${{ steps.version.outputs.version }}
         run: |
           $headers = @{
             Authorization = "Bearer $env:GITHUB_TOKEN"
             Accept = 'application/vnd.github+json'
             'X-GitHub-Api-Version' = '2022-11-28'
           }
-          $previous = Invoke-RestMethod -Uri 'https://api.github.com/repos/${{ github.repository }}/releases/latest' -Headers $headers
-          $baseTag = $previous.tag_name
-          $baseVersion = $baseTag -replace '^v', ''
-          $baseZip = "SnapRail_${baseVersion}_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip"
-          $basePath = Join-Path $env:RUNNER_TEMP $baseZip
-          $assetUrl = "https://github.com/${{ github.repository }}/releases/download/${baseTag}/${baseZip}"
-          Invoke-WebRequest -Uri $assetUrl -OutFile $basePath
-          $targetVersion = '${{ steps.version.outputs.version }}'
+          $targetVersion = $env:TARGET_VERSION
+          $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/${{ github.repository }}/releases?per_page=100' -Headers $headers
+          $candidates = foreach ($release in $releases) {
+            if ($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch '^v((?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){3})$') { continue }
+            $version = $Matches[1]
+            if ([version]$version -ge [version]$targetVersion) { continue }
+            $name = "SnapRail_${version}_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip"
+            $asset = $release.assets | Where-Object name -ceq $name | Select-Object -First 1
+            if ($asset) { [pscustomobject]@{ Version = [version]$version; Asset = $asset } }
+          }
+          $previous = $candidates | Sort-Object Version -Descending | Select-Object -First 1
+          if (-not $previous) {
+            Write-Host 'No older stable release has a compatible base package. Publishing the full installer.'
+            exit 0
+          }
+          $baseVersion = $previous.Version.ToString()
+          $basePath = Join-Path $env:RUNNER_TEMP $previous.Asset.name
+          Invoke-WebRequest -Uri $previous.Asset.browser_download_url -OutFile $basePath
+          if ($previous.Asset.digest) {
+            $digest = (Get-FileHash -Path $basePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($previous.Asset.digest -cne "sha256:$digest") { throw 'Patch base package digest mismatch' }
+          }
           $targetZip = "build/dist/SnapRail_${targetVersion}_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip"
+          $PSNativeCommandUseErrorActionPreference = $false
           python package-patch.py --base-version $baseVersion --target-version $targetVersion --base-zip $basePath --target-zip $targetZip
+          if ($LASTEXITCODE -eq 3) { exit 0 }
+          if ($LASTEXITCODE -ne 0) { throw "Incremental packaging failed with exit code $LASTEXITCODE" }
+          $patch = "build/dist/SnapRail_patch_${targetVersion}_from_${baseVersion}"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value @('files<<EOF', "$patch.exe", "$patch.manifest", 'EOF')
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -119,7 +160,8 @@ jobs:
           body: |
             ## 推荐下载
 
-            - **大多数用户：** [Windows 安装版（含二维码与 FormulaNet 通用 CPU 后端）](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_setup_amd64.exe)
+            - **大多数用户：** [Windows 完整安装版（含二维码与 FormulaNet 通用 CPU 后端）](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_setup_full_amd64.exe)
+            - **旧版在线更新引导器（会下载完整安装包）**：[下载引导器](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_setup_amd64.exe)
             - **免安装、仅需二维码识别：** [二维码便携版](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_${{ steps.version.outputs.version }}_portable_QR_x64.zip)
 
             ## 其他便携版
@@ -129,14 +171,15 @@ jobs:
             - 单独安装 OCR 模块：[OCR 模块 ZIP](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SnapRail_ocr.zip)
 
 
-            - 在线更新优先使用适用于当前版本且通过 SHA-256 校验的增量包；无法使用时下载完整安装包。
+            - 在线更新优先使用适用于当前版本且通过 SHA-256 校验的增量包；旧版 SnapRail 和 SnipLite 客户端会通过其历史文件名获取小型引导器，再下载完整安装包。
             GitHub 自动生成的本次变更说明接在下方。
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
             build/dist/SnapRail_setup_amd64.exe
-            build/dist/SnapRail_patch_*.exe
-            build/dist/SnapRail_patch_*.manifest
+            build/dist/SnapRail_setup_full_amd64.exe
+            build/dist/sniplite_win_setup_amd64.exe
+            ${{ steps.patch.outputs.files }}
             build/dist/SnapRail_*_portable_QR_x64.zip
             build/dist/SnapRail_*_portable_OCR_Translation_FormulaNet_*.zip
             build/stage/SnapRail_ocr.zip

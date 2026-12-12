@@ -1,11 +1,13 @@
 /* Update check: GitHub answers /releases/latest with a redirect to
  * /releases/tag/<newest tag>, so one request without following redirects gives
  * the newest version: no API, no JSON, no rate limit worries. The installer is
- * then at /releases/download/<tag>/SnapRail_setup_amd64.exe.
+ * then at /releases/download/<tag>/SnapRail_setup_full_amd64.exe.
  * WinHTTP is loaded on demand and uses the system proxy settings. */
 #include "update.h"
+#include "install.h"
 #include <winhttp.h>
 #include <bcrypt.h>
+#include <objbase.h>
 
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
@@ -35,10 +37,11 @@ static struct {
     PFN_Close close;
 } WH;
 
-static bool wh_load(void)
+static BOOL CALLBACK wh_init(PINIT_ONCE once, void *param, void **ctx)
 {
-    if (WH.close)
-        return true;
+    (void)once;
+    (void)param;
+    (void)ctx;
     /* from System32: by name alone the program's folder is searched first */
     HMODULE h = LoadLibraryExW(L"winhttp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!h)
@@ -56,10 +59,18 @@ static bool wh_load(void)
 #undef GET
     PFN_Close close = (PFN_Close)(void *)GetProcAddress(h, "WinHttpCloseHandle");
     if (!WH.open || !WH.connect || !WH.request || !WH.set_option || !WH.timeouts || !WH.send || !WH.receive ||
-        !WH.headers || !WH.read || !close)
-        return false;
+        !WH.headers || !WH.read || !close) {
+        FreeLibrary(h);
+        return FALSE;
+    }
     WH.close = close;
-    return true;
+    return TRUE;
+}
+
+static bool wh_load(void)
+{
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    return InitOnceExecuteOnce(&once, wh_init, NULL, NULL) != 0;
 }
 
 typedef struct {
@@ -370,12 +381,12 @@ static bool fetch_patch_manifest(const WCHAR *tag, const WCHAR *name, PatchManif
 static bool download_asset(const WCHAR *tag, const WCHAR *asset, WCHAR *path, int cap,
                            const PatchManifest *manifest, void (*progress)(int, void *), void *ctx)
 {
-    WCHAR tmp[MAX_PATH], part[MAX_PATH + 8], url[256];
+    WCHAR tmp[MAX_PATH], local_name[40], part[MAX_PATH + 8], url[256];
+    int local_len = wsprintfW(local_name, L"SnapRail_update_%lu.exe", GetCurrentProcessId());
     DWORD n = GetTempPathW(MAX_PATH, tmp);
-    int asset_len = lstrlenW(asset);
-    if (!n || n + asset_len + 8 >= MAX_PATH || cap < MAX_PATH)
+    if (!n || n >= MAX_PATH || n + local_len + 5 >= MAX_PATH || cap < MAX_PATH)
         return false;
-    wsprintfW(path, L"%s%s", tmp, asset);
+    wsprintfW(path, L"%s%s", tmp, local_name);
     wsprintfW(part, L"%s.part", path);
     wsprintfW(url, L"%s/releases/download/%s/%s", UPDATE_REPO, tag, asset);
 
@@ -464,9 +475,20 @@ UpdateDownloadResult update_download(const WCHAR *tag, WCHAR *path, int cap, voi
     if (fetch_patch_manifest(tag, manifest_name, &manifest) &&
         download_asset(tag, patch, path, cap, &manifest, progress, ctx))
         return UPDATE_DOWNLOAD_PATCH;
-    if (download_asset(tag, SETUP_FILE, path, cap, NULL, progress, ctx))
+    if (download_asset(tag, SETUP_FULL_FILE, path, cap, NULL, progress, ctx))
         return UPDATE_DOWNLOAD_FULL;
     return UPDATE_DOWNLOAD_FAILED;
+}
+bool update_download_full_setup(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx)
+{
+    if (!tag || !path)
+        return false;
+    for (const WCHAR *p = tag; *p; p++)
+        if (!tag_char_ok(*p))
+            return false;
+    if (!*tag || lstrlenW(tag) >= 32 || !wh_load())
+        return false;
+    return download_asset(tag, SETUP_FULL_FILE, path, cap, NULL, progress, ctx);
 }
 
 bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWORD *status,
@@ -512,11 +534,18 @@ static int own_dir(WCHAR *dir)
 
 bool update_installed_copy(void)
 {
-    WCHAR com[MAX_PATH + 16];
-    if (!own_dir(com))
+    WCHAR dir[MAX_PATH], exe[MAX_PATH];
+    int n = own_dir(dir);
+    if (!n)
         return false;
-    lstrcatW(com, L"SnapRail.com");
-    return GetFileAttributesW(com) != INVALID_FILE_ATTRIBUTES;
+    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE)
+        return false;
+    bool installed = install_find_exe(exe) && (wcsrchr(exe, L'\\') - exe) + 1 == n &&
+                     CompareStringOrdinal(dir, n, exe, n, TRUE) == CSTR_EQUAL;
+    if (SUCCEEDED(hr))
+        CoUninitialize();
+    return installed;
 }
 
 void update_setup_cmd(Str *cmd, const WCHAR *setup, bool portable, bool patch)
@@ -534,6 +563,7 @@ void update_setup_cmd(Str *cmd, const WCHAR *setup, bool portable, bool patch)
     }
 }
 
+#ifndef SETUP /* the installer and its bootstrap do not run the check */
 int update_check_main(void)
 {
     UpdateResult r;
@@ -549,3 +579,5 @@ int update_check_main(void)
     }
     return EXIT_OK;
 }
+
+#endif

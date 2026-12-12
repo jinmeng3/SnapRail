@@ -21,7 +21,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#define SNAPRAIL_VERSION L"1.5.2.1"
+#define SNAPRAIL_VERSION L"1.5.2.2"
 
 #define DAEMON_CLASS L"SnapRail.daemon"
 #define DAEMON_MUTEX L"Local\\SnapRail.daemon"
@@ -84,7 +84,7 @@ void str_add_ms(Str *s, double ms);           /* "12.3" */
 void str_add_json(Str *s, const WCHAR *t);    /* quoted JSON string, non-ASCII as \uXXXX */
 void str_add_quoted(Str *s, const WCHAR *a);  /* one command-line argument, MSVC quoting */
 bool spawn_inheriting(const WCHAR *exe, WCHAR *cmd, const STARTUPINFOW *si, const HANDLE *h, int n,
-                      PROCESS_INFORMATION *pi); /* util.c */
+                      DWORD flags, PROCESS_INFORMATION *pi); /* util.c */
 void str_free(Str *s);
 
 /* ---- ipc.c (client side, shared by SnapRail.exe and SnapRail.com) ---------------- */

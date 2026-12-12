@@ -1,9 +1,8 @@
 #pragma GCC optimize("O2")
 #include "formula.h"
 #include "config.h"
-
-#define FORMULA_MAX_PIXELS 16000000u
-#define FORMULA_OUTPUT_CAP 65536
+#include "image.h"
+#include "../inference/inference_runtime.h"
 
 typedef void *(*CrispModelInit)(const char *model_path, int threads);
 typedef void (*CrispModelFree)(void *ctx);
@@ -11,7 +10,7 @@ typedef const char *(*CrispRecognize)(void *ctx, const uint8_t *pixels, int widt
                                       int height, int channels, int *length);
 
 static struct {
-    HMODULE runtime[5];
+    HMODULE runtime[4];
     HMODULE dll;
     void *ctx;
     CrispModelInit model_init;
@@ -81,19 +80,17 @@ static bool runtime_complete(const WCHAR *dir, bool vulkan)
            (!vulkan || runtime_file(dir, L"ggml-vulkan.dll", path, COUNTOF(path)));
 }
 
-static bool load_runtime(const WCHAR *dir, const WCHAR *fallback, bool vulkan)
+static bool load_runtime(const WCHAR *dir, bool vulkan)
 {
     static const WCHAR *const names[] = {
-        L"ggml-base.dll", L"ggml.dll", L"ggml-cpu.dll", L"ggml-vulkan.dll", L"crispembed.dll"
+        L"ggml-base.dll", L"ggml-cpu.dll", L"ggml.dll", L"ggml-vulkan.dll"
     };
-    int count = vulkan ? 5 : 4;
+    int count = vulkan ? COUNTOF(names) : COUNTOF(names) - 1;
     for (int i = 0; i < count; ++i) {
-        const WCHAR *name = !vulkan && i == 3 ? names[4] : names[i];
         WCHAR path[MAX_PATH * 2];
-        bool found = runtime_file(dir, name, path, COUNTOF(path));
-        if (!found && fallback) found = runtime_file(fallback, name, path, COUNTOF(path));
-        if (!found || !(F.runtime[i] = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH)))
-            return false;
+        if (!runtime_file(dir, names[i], path, COUNTOF(path)) ||
+            !(F.runtime[i] = LoadLibraryExW(path, NULL, INFERENCE_DLL_SEARCH))) return false;
+        if (i == 3) inference_register_vulkan(F.runtime[2], path);
     }
     return true;
 }
@@ -127,8 +124,8 @@ static bool load(void)
     WCHAR model_path[MAX_PATH * 2], vk_engine[MAX_PATH * 2], avx_engine[MAX_PATH * 2];
     WCHAR generic_engine[MAX_PATH * 2], root_engine[MAX_PATH * 2];
     WCHAR vk_runtime[MAX_PATH * 2], avx_runtime[MAX_PATH * 2], generic_runtime[MAX_PATH * 2];
-    WCHAR legacy_root[MAX_PATH * 2], legacy_avx[MAX_PATH * 2], legacy_generic[MAX_PATH * 2];
-    struct Candidate { const WCHAR *engine, *runtime, *fallback; bool vulkan; } candidate[3];
+    WCHAR legacy_root[MAX_PATH * 2] = {0}, legacy_avx[MAX_PATH * 2] = {0}, legacy_generic[MAX_PATH * 2] = {0};
+    struct Candidate { const WCHAR *engine, *runtime; bool vulkan; } candidate[4];
     int count = 0;
     bool have_vk_engine = runtime_path(L"SnapRail_formula_vulkan.dll", vk_engine, COUNTOF(vk_engine));
     bool have_avx_engine = IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) &&
@@ -141,24 +138,21 @@ static bool load(void)
     find_path(L"", legacy_root, COUNTOF(legacy_root));
     find_path(L"cpu-avx2", legacy_avx, COUNTOF(legacy_avx));
     find_path(L"cpu-generic", legacy_generic, COUNTOF(legacy_generic));
-    const WCHAR *fallback_runtime = have_generic_runtime ? generic_runtime : have_vk_runtime ? vk_runtime : legacy_root;
+    const WCHAR *shared_cpu = have_generic_runtime ? generic_runtime : have_vk_runtime ? vk_runtime : NULL;
     if ((F.backend == INFER_AUTO || F.backend == INFER_VULKAN) && have_vk_engine) {
         const WCHAR *runtime = have_vk_runtime ? vk_runtime : legacy_root;
         if (have_vk_runtime || runtime_complete(runtime, true))
-            candidate[count++] = (struct Candidate){vk_engine, runtime, fallback_runtime, true};
+            candidate[count++] = (struct Candidate){vk_engine, runtime, true};
     }
     if ((F.backend == INFER_AUTO || F.backend == INFER_AVX2) && have_avx_engine) {
         const WCHAR *runtime = have_avx_runtime ? avx_runtime : legacy_avx;
         if (have_avx_runtime || runtime_complete(runtime, false))
-            candidate[count++] = (struct Candidate){avx_engine, runtime, fallback_runtime, false};
+            candidate[count++] = (struct Candidate){avx_engine, runtime, false};
     }
-    if (have_generic_engine || have_root_engine) {
-        const WCHAR *runtime = have_generic_runtime ? generic_runtime : have_vk_runtime ? vk_runtime :
-                               have_generic_engine ? legacy_generic : legacy_root;
-        if (have_generic_runtime || have_vk_runtime || runtime_complete(runtime, false))
-            candidate[count++] = (struct Candidate){have_generic_engine ? generic_engine : root_engine,
-                                                     runtime, fallback_runtime, false};
-    }
+    if (have_generic_engine && (shared_cpu || runtime_complete(legacy_generic, false)))
+        candidate[count++] = (struct Candidate){generic_engine, shared_cpu ? shared_cpu : legacy_generic, false};
+    if (have_root_engine && (shared_cpu || runtime_complete(legacy_root, false)))
+        candidate[count++] = (struct Candidate){root_engine, shared_cpu ? shared_cpu : legacy_root, false};
     if (!count) {
         error(L"Formula runtime is not installed");
         goto failed;
@@ -167,10 +161,16 @@ static bool load(void)
         error(L"Texo-Distill model is not installed");
         goto failed;
     }
+    HANDLE model_file = inference_open_model(model_path, FORMULA_MODEL_BYTES, FORMULA_MODEL_BYTES);
+    if (model_file == INVALID_HANDLE_VALUE) {
+        error(L"Texo-Distill model is invalid or in use");
+        goto failed;
+    }
     int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, model_path, -1, NULL, 0, NULL, NULL);
     char *model = bytes > 0 ? mem_alloc((size_t)bytes) : NULL;
     if (!model || !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, model_path, -1, model, bytes, NULL, NULL)) {
         mem_free(model);
+        CloseHandle(model_file);
         error(L"Could not encode the model path as UTF-8");
         goto failed;
     }
@@ -178,8 +178,8 @@ static bool load(void)
     int threads = processors > 4 ? 4 : (processors ? (int)processors : 1);
     for (int i = 0; i < count; ++i) {
         unload();
-        if (!load_runtime(candidate[i].runtime, candidate[i].fallback, candidate[i].vulkan)) continue;
-        F.dll = LoadLibraryExW(candidate[i].engine, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (!load_runtime(candidate[i].runtime, candidate[i].vulkan)) continue;
+        F.dll = LoadLibraryExW(candidate[i].engine, NULL, INFERENCE_DLL_SEARCH);
         if (!F.dll) continue;
         F.model_init = (CrispModelInit)(void *)GetProcAddress(F.dll, "ppformulanet_ocr_init");
         F.model_free = (CrispModelFree)(void *)GetProcAddress(F.dll, "ppformulanet_ocr_free");
@@ -188,11 +188,13 @@ static bool load(void)
         F.ctx = F.model_init(model, threads);
         if (F.ctx) {
             mem_free(model);
+            CloseHandle(model_file);
             F.ready = true;
             return true;
         }
     }
     mem_free(model);
+    CloseHandle(model_file);
     error(L"Texo-Distill model could not be loaded by any available backend");
 failed:
     unload();
@@ -209,7 +211,7 @@ static bool run(const uint8_t *rgb, int w, int h, Str *latex)
         error(L"Formula recognition failed");
         return false;
     }
-    if (n < 0 || n >= FORMULA_OUTPUT_CAP) {
+    if (n < 0 || n >= (int)FORMULA_OUTPUT_CAP) {
         error(L"CrispEmbed returned an oversized formula");
         return false;
     }
@@ -241,7 +243,8 @@ bool formula_run(const uint32_t *bgra, int w, int h, Str *latex)
     F.bad = true;
     latex->n = 0;
     if (latex->p) latex->p[0] = 0;
-    if (!bgra || w <= 0 || h <= 0 || (uint64_t)w * h > FORMULA_MAX_PIXELS) {
+    if (!bgra || w <= 0 || h <= 0 || (unsigned)w > FORMULA_MAX_DIM || (unsigned)h > FORMULA_MAX_DIM ||
+        (uint64_t)w * h > FORMULA_MAX_PIXELS) {
         error(L"Invalid formula image dimensions");
         return false;
     }
@@ -286,7 +289,8 @@ static int formula_service(void)
             continue;
         }
         FormulaRequest req;
-        if (!read_exact(in, &req, sizeof req) || !req.w || !req.h || (uint64_t)req.w * req.h > 16000000)
+        if (!read_exact(in, &req, sizeof req) || !req.w || !req.h || req.w > FORMULA_MAX_DIM ||
+            req.h > FORMULA_MAX_DIM || (uint64_t)req.w * req.h > FORMULA_MAX_PIXELS)
             break;
         if (req.backend >= INFER_COUNT) req.backend = INFER_AUTO;
         size_t bytes = (size_t)req.w * req.h * sizeof(uint32_t);
@@ -322,7 +326,12 @@ static int formula_service(void)
 static bool parse_dimension(const WCHAR *s,int *value)
 {
     int n=0;if(!*s)return false;
-    while(*s){if(*s<L'0'||*s>L'9')return false;int d=*s++-L'0';if(n>(16000000-d)/10)return false;n=n*10+d;}
+    while (*s) {
+        if (*s < L'0' || *s > L'9') return false;
+        int digit = *s++ - L'0';
+        if (n > ((int)FORMULA_MAX_DIM - digit) / 10) return false;
+        n = n * 10 + digit;
+    }
     if (!n) return false;
     *value=n; return true;
 }
@@ -332,11 +341,39 @@ int formula_helper(int argc,WCHAR **argv)
     config_load(&config);
     formula_set_backend(config.formula_backend);
     if (argc >= 2 && arg_eq(argv[1], L"--formula-worker")) return formula_service();
-    if(argc<4||!arg_eq(argv[1],L"--formula-raw"))return 1;
-    int w,h;if(!parse_dimension(argv[2],&w)||!parse_dimension(argv[3],&h)||(uint64_t)w*h>16000000)return 1;
-    size_t bytes=(size_t)w*h*4;uint32_t *px=mem_alloc(bytes);if(!px)return 1;
-    HANDLE in=GetStdHandle(STD_INPUT_HANDLE);if(!read_exact(in,px,(uint32_t)bytes)){mem_free(px);return 4;}
-    Str out={0};bool ok=formula_run(px,(int)w,(int)h,&out);mem_free(px);if(!ok){str_free(&out);return F.bad?1:4;}
-    int n=WideCharToMultiByte(CP_UTF8,0,out.p,out.n,NULL,0,NULL,NULL);char *u=n>0?mem_alloc(n):NULL;bool wrote=u&&WideCharToMultiByte(CP_UTF8,0,out.p,out.n,u,n,NULL,NULL)==n&&write_all(GetStdHandle(STD_OUTPUT_HANDLE),u,(uint32_t)n);
-    mem_free(u);str_free(&out);return wrote?0:1;
+    Str out = {0};
+    bool ok;
+    if (argc == 3 && arg_eq(argv[1], L"--formula-file")) {
+        Img image;
+        if (!image_load_bounded(argv[2], &image, FORMULA_MAX_DIM, FORMULA_MAX_PIXELS)) return EXIT_FAIL;
+        ok = formula_run(image.px, image.w, image.h, &out);
+        img_destroy(&image);
+    } else if (argc >= 4 && arg_eq(argv[1], L"--formula-raw")) {
+        int w, h;
+        if (!parse_dimension(argv[2], &w) || !parse_dimension(argv[3], &h) ||
+            (uint64_t)w * h > FORMULA_MAX_PIXELS) return EXIT_FAIL;
+        uint32_t bytes = (uint32_t)w * h * sizeof(uint32_t);
+        uint32_t *pixels = mem_alloc(bytes);
+        if (!pixels) return EXIT_FAIL;
+        if (!read_exact(GetStdHandle(STD_INPUT_HANDLE), pixels, bytes)) {
+            mem_free(pixels);
+            return EXIT_NOTHING;
+        }
+        ok = formula_run(pixels, w, h, &out);
+        mem_free(pixels);
+    } else {
+        return EXIT_FAIL;
+    }
+    if (!ok) {
+        str_free(&out);
+        return F.bad ? EXIT_FAIL : EXIT_NOTHING;
+    }
+    int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, out.p, out.n, NULL, 0, NULL, NULL);
+    char *text = n > 0 ? mem_alloc((size_t)n) : NULL;
+    bool wrote = text && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, out.p, out.n,
+                                             text, n, NULL, NULL) == n &&
+                 write_all(GetStdHandle(STD_OUTPUT_HANDLE), text, (uint32_t)n);
+    mem_free(text);
+    str_free(&out);
+    return wrote ? EXIT_OK : EXIT_FAIL;
 }

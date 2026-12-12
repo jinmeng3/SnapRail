@@ -68,12 +68,20 @@ extern "C" MT_API MicrotexRender *microtex_create(const WCHAR *latex, int max_wi
     if (height) *height = 0;
     try {
         if (!initialized) throw std::runtime_error("MicroTeX is not initialized.");
-        if (!latex || !*latex || max_width <= 0 || !std::isfinite(font_size) || font_size <= 0)
+        if (!latex || !*latex || max_width <= 0 || max_width > 32768 ||
+            !std::isfinite(font_size) || font_size <= 0 || font_size > 512)
             throw std::runtime_error("Invalid formula or render dimensions.");
-        std::unique_ptr<tex::TeXRender> render(tex::LaTeX::parse(latex, max_width, font_size, font_size / 3, foreground));
+        size_t length = 0;
+        while (length <= MICROTEX_SOURCE_LIMIT && latex[length]) ++length;
+        if (length > MICROTEX_SOURCE_LIMIT) throw std::runtime_error("Formula source is too long.");
+        std::unique_ptr<tex::TeXRender> render(tex::LaTeX::parse(std::wstring(latex, length), max_width,
+                                                               font_size, font_size / 3, foreground));
         if (!render) throw std::runtime_error("MicroTeX could not lay out this formula.");
-        if (width) *width = render->getWidth();
-        if (height) *height = render->getHeight();
+        int w = render->getWidth(), h = render->getHeight();
+        if (w < 0 || h < 0 || w > 1000000 || h > 1000000)
+            throw std::runtime_error("Formula layout is too large.");
+        if (width) *width = w;
+        if (height) *height = h;
         return reinterpret_cast<MicrotexRender *>(render.release());
     } catch (const std::exception &e) {
         detail(error, error_cap, e.what());
@@ -84,7 +92,8 @@ extern "C" MT_API MicrotexRender *microtex_create(const WCHAR *latex, int max_wi
 }
 
 extern "C" MT_API int microtex_draw(MicrotexRender *render, HDC dc, float x, float y) {
-    if (!render || !dc || !std::isfinite(x) || !std::isfinite(y)) return 0;
+    if (!render || !dc || !(x >= -2147483648.0 && x <= 2147483647.0) ||
+        !(y >= -2147483648.0 && y <= 2147483647.0)) return 0;
     try {
         Gdiplus::Graphics graphics(dc);
         tex::Graphics2D_win32 target(&graphics);
