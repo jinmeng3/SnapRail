@@ -685,7 +685,7 @@ if(CMAKE_BUILD_TYPE MATCHES "Release|RelWithDebInfo")
     # Compiling them with -Os saves about 40kB (3%) with clang and 190kB (12%) with gcc.
     check_cxx_compiler_flag("-Os" COMPILER_KNOWS_Os)
     if(COMPILER_KNOWS_Os)
-    set_source_files_properties(
+    set(ZXING_SIZE_OPTIMIZED_SOURCES
         src/Barcode.cpp
         src/BarcodeFormat.cpp
         src/BitMatrixIO.cpp
@@ -708,9 +708,15 @@ if(CMAKE_BUILD_TYPE MATCHES "Release|RelWithDebInfo")
         src/qrcode/QREncoder.cpp
         src/qrcode/QRMaskUtil.cpp
         src/qrcode/QRReader.cpp
-        src/qrcode/QRVersion.cpp
-        ${LIBZINT_FILES}
+        src/qrcode/QRVersion.cpp)
+    set_source_files_properties(
+        ${ZXING_SIZE_OPTIMIZED_SOURCES} ${LIBZINT_FILES}
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_FLAGS -Os)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
+        # GCC 16 C++20 has a string-move link bug under -Os unless constructor decloning is disabled.
+        set_source_files_properties(${ZXING_SIZE_OPTIMIZED_SOURCES}
+            PROPERTIES COMPILE_FLAGS "-Os -fno-declone-ctor-dtor")
+    endif()
     endif()
 endif()
 
