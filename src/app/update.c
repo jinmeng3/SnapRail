@@ -173,7 +173,7 @@ void update_check(UpdateResult *r)
                         n++;
                     memcpy(r->tag, t, (size_t)n * sizeof(WCHAR));
                     r->tag[n] = 0;
-                    if (n > 0)
+                    if (n > 0 && !tag_char_ok(t[n]))
                         r->state = version_cmp(r->tag, SNAPRAIL_VERSION) > 0 ? UPD_NEWER : UPD_LATEST;
                 } else {
                     r->state = UPD_NONE; /* sent to /releases: nothing published yet */
@@ -188,10 +188,10 @@ void update_check(UpdateResult *r)
 
 /* ---- download ----------------------------------------------------------------------- */
 
-enum { DOWNLOAD_LIMIT = 256u * 1024 * 1024, PATCH_MANIFEST_CHARS = 192 };
+enum { DOWNLOAD_MIN = 32 * 1024, DOWNLOAD_LIMIT = 256u * 1024 * 1024, PATCH_MANIFEST_CHARS = 192 };
 
 typedef struct {
-    WCHAR base[32], target[32], sha256[65];
+    WCHAR base[UPDATE_TAG_CAP], target[UPDATE_TAG_CAP], sha256[65];
     DWORD size;
 } PatchManifest;
 
@@ -356,7 +356,7 @@ static bool parse_patch_manifest(PatchManifestText *text, const WCHAR *tag, Patc
             return false;
         size = size * 10 + (*q - L'0');
     }
-    if (size < 32 * 1024)
+    if (size < DOWNLOAD_MIN)
         return false;
     m->size = size;
     if (!manifest_line(&p, line, COUNTOF(line)) || !manifest_value(line, L"sha256", m->sha256, COUNTOF(m->sha256)) ||
@@ -381,13 +381,10 @@ static bool fetch_patch_manifest(const WCHAR *tag, const WCHAR *name, PatchManif
 static bool download_asset(const WCHAR *tag, const WCHAR *asset, WCHAR *path, int cap,
                            const PatchManifest *manifest, void (*progress)(int, void *), void *ctx)
 {
-    WCHAR tmp[MAX_PATH], local_name[40], part[MAX_PATH + 8], url[256];
-    int local_len = wsprintfW(local_name, L"SnapRail_update_%lu.exe", GetCurrentProcessId());
+    WCHAR tmp[MAX_PATH], reserved[MAX_PATH], candidate[MAX_PATH], url[256];
     DWORD n = GetTempPathW(MAX_PATH, tmp);
-    if (!n || n >= MAX_PATH || n + local_len + 5 >= MAX_PATH || cap < MAX_PATH)
+    if (!n || n >= MAX_PATH - 16 || cap < MAX_PATH)
         return false;
-    wsprintfW(path, L"%s%s", tmp, local_name);
-    wsprintfW(part, L"%s.part", path);
     wsprintfW(url, L"%s/releases/download/%s/%s", UPDATE_REPO, tag, asset);
 
     Http h;
@@ -398,30 +395,35 @@ static bool download_asset(const WCHAR *tag, const WCHAR *asset, WCHAR *path, in
     if (response && !WH.headers(h.r, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
                                 WINHTTP_HEADER_NAME_BY_INDEX, &len, &header_size, WINHTTP_NO_HEADER_INDEX))
         len = 0;
-    if (response && (len > DOWNLOAD_LIMIT || (manifest && len && len != manifest->size)))
+    if (len && (len < DOWNLOAD_MIN || len > DOWNLOAD_LIMIT || (manifest && len != manifest->size)))
         response = false;
     enum { BUF = 64 * 1024 };
     BYTE *buf = response ? mem_alloc(BUF) : NULL;
-    HANDLE f = buf ? CreateFileW(part, GENERIC_WRITE | DELETE, FILE_SHARE_DELETE, NULL, CREATE_ALWAYS,
-                                 FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+    HANDLE f = INVALID_HANDLE_VALUE;
+    if (buf && GetTempFileNameW(tmp, L"Snp", 0, reserved)) {
+        lstrcpyW(candidate, reserved);
+        lstrcpyW(candidate + lstrlenW(candidate) - 3, L"exe");
+        f = CreateFileW(candidate, GENERIC_WRITE | DELETE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        DeleteFileW(reserved);
+    }
     Sha256 hash = {0};
-    bool hashing = manifest && f != INVALID_HANDLE_VALUE && sha256_open(&hash);
-    if (f != INVALID_HANDLE_VALUE && (!manifest || hashing)) {
+    if (f != INVALID_HANDLE_VALUE) {
         FILE_DISPOSITION_INFO del = {TRUE};
-        SetFileInformationByHandle(f, FileDispositionInfo, &del, sizeof del);
         DWORD total = 0, got = 0, written = 0;
+        DWORD limit = manifest ? manifest->size : len ? len : DOWNLOAD_LIMIT;
         BYTE head[2] = {0, 0};
-        ok = true;
-        for (;;) {
+        ok = SetFileInformationByHandle(f, FileDispositionInfo, &del, sizeof del) &&
+             (!manifest || sha256_open(&hash));
+        while (ok) {
             if (!WH.read(h.r, buf, BUF, &got)) { ok = false; break; }
             if (!got) break;
-            if (total < 2)
-                memcpy(head + total, buf, MINI(2 - total, got));
-            if (total > DOWNLOAD_LIMIT - got || !WriteFile(f, buf, got, &written, NULL) || written != got ||
-                (hashing && !sha256_update(&hash, buf, got))) {
+            if (got > BUF || got > limit - total || !WriteFile(f, buf, got, &written, NULL) || written != got ||
+                (manifest && !sha256_update(&hash, buf, got))) {
                 ok = false;
                 break;
             }
+            if (total < 2)
+                memcpy(head + total, buf, MINI(2 - total, got));
             total += got;
             if (progress) {
                 DWORD measure = len ? len : manifest ? manifest->size : 0;
@@ -430,25 +432,21 @@ static bool download_asset(const WCHAR *tag, const WCHAR *asset, WCHAR *path, in
                 progress(pct, ctx);
             }
         }
-        ok = ok && head[0] == 'M' && head[1] == 'Z' && total >= 32 * 1024 &&
-             total <= DOWNLOAD_LIMIT && (!len || total == len) && (!manifest || total == manifest->size) &&
-             (!manifest || sha256_matches(&hash, manifest->sha256));
+        ok = ok && head[0] == 'M' && head[1] == 'Z' && total >= DOWNLOAD_MIN &&
+             (!len || total == len) && (!manifest || (total == manifest->size && sha256_matches(&hash, manifest->sha256)));
         if (ok) {
             del.DeleteFile = FALSE;
             ok = SetFileInformationByHandle(f, FileDispositionInfo, &del, sizeof del) != 0;
         }
-        CloseHandle(f);
-        if (ok)
-            ok = MoveFileExW(part, path, MOVEFILE_REPLACE_EXISTING) != 0;
-        if (!ok)
-            DeleteFileW(part);
+        if (!CloseHandle(f) || !ok) {
+            DeleteFileW(candidate);
+            ok = false;
+        } else {
+            lstrcpyW(path, candidate);
+        }
+        if (manifest)
+            sha256_close(&hash);
     }
-    if (f != INVALID_HANDLE_VALUE && manifest && !hashing) {
-        CloseHandle(f);
-        DeleteFileW(part);
-    }
-    if (hashing)
-        sha256_close(&hash);
     if (buf)
         mem_free(buf);
     http_close(&h);
@@ -457,14 +455,22 @@ static bool download_asset(const WCHAR *tag, const WCHAR *asset, WCHAR *path, in
     return ok;
 }
 
+static bool prepare_download(const WCHAR *tag, WCHAR *path, int cap)
+{
+    if (!path || cap < MAX_PATH)
+        return false;
+    path[0] = 0;
+    if (!tag)
+        return false;
+    int n = 0;
+    while (n < UPDATE_TAG_CAP && tag_char_ok(tag[n]))
+        n++;
+    return n > 0 && n < UPDATE_TAG_CAP && !tag[n] && wh_load();
+}
+
 UpdateDownloadResult update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx)
 {
-    if (!tag || !path)
-        return UPDATE_DOWNLOAD_FAILED;
-    for (const WCHAR *p = tag; *p; p++)
-        if (!tag_char_ok(*p))
-            return UPDATE_DOWNLOAD_FAILED;
-    if (!*tag || lstrlenW(tag) >= 32 || !wh_load())
+    if (!prepare_download(tag, path, cap))
         return UPDATE_DOWNLOAD_FAILED;
 
     const WCHAR *target = tag[0] == L'v' || tag[0] == L'V' ? tag + 1 : tag;
@@ -481,14 +487,7 @@ UpdateDownloadResult update_download(const WCHAR *tag, WCHAR *path, int cap, voi
 }
 bool update_download_full_setup(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx)
 {
-    if (!tag || !path)
-        return false;
-    for (const WCHAR *p = tag; *p; p++)
-        if (!tag_char_ok(*p))
-            return false;
-    if (!*tag || lstrlenW(tag) >= 32 || !wh_load())
-        return false;
-    return download_asset(tag, SETUP_FULL_FILE, path, cap, NULL, progress, ctx);
+    return prepare_download(tag, path, cap) && download_asset(tag, SETUP_FULL_FILE, path, cap, NULL, progress, ctx);
 }
 
 bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWORD *status,
@@ -548,19 +547,28 @@ bool update_installed_copy(void)
     return installed;
 }
 
-void update_setup_cmd(Str *cmd, const WCHAR *setup, bool portable, bool patch)
+bool update_launch_command(const WCHAR *setup, WCHAR *cmd, PROCESS_INFORMATION *process)
 {
-    WCHAR arg[MAX_PATH + 8] = L"/D=";
-    int n = own_dir(arg + 3);
-    str_add_quoted(cmd, setup);
-    str_add(cmd, portable ? L" /portable-update" : L" /update");
-    if (patch)
-        str_add(cmd, L" /patch-update /patch-base=" SNAPRAIL_VERSION);
-    if (n > 1) {
-        arg[3 + n - 1] = 0; /* without the last backslash */
-        str_add(cmd, L" ");
-        str_add_quoted(cmd, arg);
-    }
+    HANDLE guard = CreateFileW(setup, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (guard == INVALID_HANDLE_VALUE)
+        return false;
+    STARTUPINFOW si = {sizeof si};
+    bool started = CreateProcessW(setup, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, process) != 0;
+    CloseHandle(guard);
+    return started;
+}
+
+bool update_launch(const WCHAR *setup, bool portable, bool patch, PROCESS_INFORMATION *process)
+{
+    WCHAR dir[MAX_PATH];
+    int n = own_dir(dir);
+    if (n <= 3)
+        return false;
+    dir[n - 1] = 0; /* without the last backslash */
+    WCHAR cmd[2 * MAX_PATH + COUNTOF(L" /portable-update /patch-update /patch-base=" SNAPRAIL_VERSION L" \"/D=\"\"\"")];
+    wsprintfW(cmd, L"\"%s\" %s%s \"/D=%s\"", setup, portable ? L"/portable-update" : L"/update",
+              patch ? L" /patch-update /patch-base=" SNAPRAIL_VERSION : L"", dir);
+    return update_launch_command(setup, cmd, process);
 }
 
 #ifndef SETUP /* the installer and its bootstrap do not run the check */

@@ -550,37 +550,51 @@ static bool ascii_lower(WCHAR c)
     return c >= L'a' && c <= L'z';
 }
 
-void ocr_text(const OcrOut *o, WCHAR between, Str *s)
+bool ocr_text(const OcrOut *o, WCHAR between, Str *s)
 {
+    int start = s->n;
     for (int i = 0; i < o->n; i++) {
         const OcrLine *line = &o->line[i];
         const OcrLine *prev = i ? &o->line[i - 1] : NULL;
-        bool same_row = prev && line->row == prev->row;
-        if (same_row) {
-            str_addn(s, &between, 1);
-        } else if (prev) {
-            if (between != L' ')
-                str_addn(s, L"\r\n", 2);
-            else if (paragraph_gap(prev, line))
-                str_addn(s, L"\r\n\r\n", 4);
-            else {
-                const WCHAR *prev_text = o->chars.p + prev->text;
-                const WCHAR *text = o->chars.p + line->text;
-                bool word_break = prev->len > 0 && line->len > 0 && prev_text[prev->len - 1] == L'-' && ascii_lower(text[0]);
-                if (word_break && s->n && s->p[s->n - 1] == L'-')
+        const WCHAR *text = o->chars.p + line->text;
+        if (prev) {
+            const WCHAR *sep = &between;
+            int sep_len = 1;
+            if (line->row != prev->row) {
+                if (between != L' ') {
+                    sep = L"\r\n";
+                    sep_len = 2;
+                } else if (paragraph_gap(prev, line)) {
+                    sep = L"\r\n\r\n";
+                    sep_len = 4;
+                } else if (prev->len > 0 && line->len > 0 && s->n > start &&
+                           s->p[s->n - 1] == L'-' && ascii_lower(text[0])) {
                     s->p[--s->n] = 0;
-                else
-                    str_addn(s, L" ", 1);
+                    sep_len = 0;
+                }
+            }
+            if (sep_len && !ocr_text_append(s, sep, sep_len))
+                goto oom;
+        }
+        int first = 0;
+        for (int j = 1; j < line->len; j++) {
+            if ((cjk_char(text[j - 1]) && word_char(text[j])) ||
+                (word_char(text[j - 1]) && cjk_char(text[j]))) {
+                if (!ocr_text_append(s, text + first, j - first) || !ocr_text_append(s, L" ", 1))
+                    goto oom;
+                first = j;
             }
         }
-        const WCHAR *text = o->chars.p + line->text;
-        for (int j = 0; j < line->len; j++) {
-            if (j && ((cjk_char(text[j - 1]) && word_char(text[j])) ||
-                      (word_char(text[j - 1]) && cjk_char(text[j]))))
-                str_add(s, L" ");
-            str_addn(s, text + j, 1);
-        }
+        if (!ocr_text_append(s, text + first, line->len - first))
+            goto oom;
     }
+    return true;
+
+oom:
+    s->n = start;
+    if (s->p)
+        s->p[start] = 0;
+    return fail(L"Out of memory");
 }
 
 void ocr_free(OcrOut *o)

@@ -11,9 +11,9 @@
 #define AREA 28
 
 /* void scroll_thumb_rows(uint32_t *dst, const uint32_t *src, int width,
- *                        int thumb_width, int first, int end);
- * dst starts at thumbnail row first; src starts at canvas row zero.
- * Contract: width >= thumb_width > 0, 0 <= first < end; all source rows exist.
+ *                        int thumb_width, int first, int end, int origin);
+ * dst starts at thumbnail row first; src starts at canvas row origin.
+ * Contract: width >= thumb_width > 0, first < end; all source rows exist.
  * Boundaries are floor(index * width / thumb_width). Quotient/remainder steps
  * reproduce those boundaries exactly without dividing for each destination x. */
 FUNC scroll_thumb_rows
@@ -31,7 +31,7 @@ FUNC scroll_thumb_rows
         mov r12d, r9d
         mov r15d, r8d
         shl r15, 2                     /* source stride in bytes */
-        mov r10d, dword ptr [rsp + 128] /* first */
+        movsxd r10, dword ptr [rsp + 128] /* first */
         mov r11d, dword ptr [rsp + 136] /* end */
         sub r11d, r10d
         mov dword ptr [rsp + ROWS_LEFT], r11d
@@ -42,11 +42,18 @@ FUNC scroll_thumb_rows
         mov r14d, edx                  /* width % thumb_width */
         mov eax, r8d
         imul rax, r10
-        xor edx, edx
-        div r12
+        cqo
+        idiv r12
+        test rdx, rdx
+        jns .Lthumb_origin
+        dec rax                        /* round negative rows toward minus infinity */
+        add rdx, r12
+.Lthumb_origin:
         mov dword ptr [rsp + Y_REM], edx
+        movsxd r10, dword ptr [rsp + 144] /* origin */
+        sub rax, r10
         imul rax, r15
-        add rsi, rax                   /* source row floor(first * width / tw) */
+        add rsi, rax
         pxor xmm5, xmm5
 .Lthumb_row:
         mov ecx, r13d

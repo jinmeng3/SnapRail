@@ -2,6 +2,8 @@
  * double-click or Esc to close, right-click for a menu. */
 #include "pin.h"
 #include "image.h"
+#include "image_edit.h"
+#include "ov_layout.inc"
 #include "lang.h"
 #include "ocr.h"
 #include "overlay.h"
@@ -29,7 +31,7 @@
 #define RACK_SHIFT_MS 180
 #define RACK_ENTRY_MS 260
 #define WM_APP_OUTLINE (WM_APP + 7)
-enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_RESET, CM_TOP_ALL, CM_TOP, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS, CM_RACK, CM_STORE };
+enum { CM_COPY = 1, CM_SAVE, CM_EDIT, CM_OCR, CM_RESET, CM_TOP_ALL, CM_TOP, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS, CM_RACK, CM_STORE };
 enum { RACK_PAD = 16, RACK_STEP = 190, RACK_CARD_MAX_W = 164, RACK_CARD_MAX_H = 98, RACK_CARD_FRAME = 4, RACK_PIN_OFFSET = 10, RACK_ENTRY_DISTANCE = 22, RACK_ROPE_TOP = 50, RACK_ROPE_SAG = 12 };
 enum { RACK_STYLE_CLASSIC, RACK_STYLE_POLAROID, RACK_STYLE_FILMSTRIP };
 enum { RACK_MENU_RESTORE = 1, RACK_MENU_CLOSE, RACK_MENU_CLASSIC, RACK_MENU_POLAROID, RACK_MENU_FILMSTRIP };
@@ -38,7 +40,7 @@ typedef struct Pin {
     Img img;
     float zoom;
     int alpha; /* percent, 10..100 */
-    bool top;  /* this pin above other windows, whatever the setting for all of them says */
+    bool top;
     bool drag;
     POINT drag_pt, win_pt;
     bool stored;
@@ -51,7 +53,7 @@ typedef struct Pin {
     float rack_shift_px;
     ULONGLONG rack_shift_start;
     bool rough;    /* shrunk while the wheel turns: stretched the fast way until it rests */
-    int saving;    /* save dialogs open for this pin */
+    bool saving;   /* the save dialog is using this pin's image */
     RECT label_rc; /* what the label covers; empty: none shows */
     float label_s; /* the scale label_rc was measured at */
     WCHAR label[32];
@@ -108,17 +110,21 @@ static void pin_reveal(Pin *first, Pin *end)
             DwmSetWindowAttribute(p->hwnd, DWMWA_CLOAK, &off, sizeof off);
 }
 
-/* A pin is above other windows when all pins are, or when it was told to be itself. */
 static void pin_layer(Pin *p)
 {
-    SetWindowPos(p->hwnd, P.top_all || p->top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(p->hwnd, p->top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void pin_top_all(bool on)
 {
+    if (P.top_all == on)
+        return;
     P.top_all = on;
-    for (Pin *p = P.list; p; p = p->next)
+    for (Pin *p = P.list; p; p = p->next) {
+        p->top = on;
         pin_layer(p);
+    }
+    image_edit_set_topmost(on);
 }
 
 static Pin *pin_of(HWND h) { return (Pin *)GetWindowLongPtrW(h, GWLP_USERDATA); }
@@ -1582,17 +1588,56 @@ static void pin_save(Pin *p)
 {
     /* The dialog runs a nested message loop in which this pin may be closed: while a save
      * is under way, WM_NCDESTROY leaves the picture and the Pin to it. */
+    RECT bounds;
+    if (p->saving || !GetWindowRect(p->hwnd, &bounds))
+        return;
     WCHAR path[MAX_PATH * 2];
-    p->saving++;
-    bool named = save_dialog(path, COUNTOF(path));
+    p->saving = true;
+    bool named = save_dialog(path, COUNTOF(path), bounds.left + (bounds.right - bounds.left) / 2,
+                             bounds.top + (bounds.bottom - bounds.top) / 2);
     bool ok = named && image_save(path, p->img.px, p->img.w, p->img.w, p->img.h);
-    p->saving--;
-    if (!p->hwnd) {
-        if (!p->saving)
-            pin_free(p);
-    } else if (named) {
+    p->saving = false;
+    if (!p->hwnd)
+        pin_free(p);
+    else if (named)
         flash_label(p, ok ? T(PIN_SAVED) : T(PIN_SAVE_FAILED));
+}
+
+static void pin_edit(Pin *p)
+{
+    if (!p->saving && !p->drag && !p->stored && !ov_active() &&
+        !image_edit_begin(p->img.px, p->img.w, p->img.h, p->hwnd, MonitorFromWindow(p->hwnd, MONITOR_DEFAULTTONEAREST)))
+        MessageBeep(MB_ICONWARNING);
+}
+
+bool pin_replace_image(HWND window, Img *img)
+{
+    for (Pin *p = P.list; p; p = p->next) {
+        if (p->hwnd != window || p->saving || p->img.w != img->w || p->img.h != img->h)
+            continue;
+        img_destroy(&p->img);
+        p->img = *img;
+        img_destroy(&p->thumb);
+        InvalidateRect(window, NULL, FALSE);
+        return true;
     }
+    return false;
+}
+
+bool pin_bounds(HWND window, RECT *bounds)
+{
+    return pin_of(window) && GetWindowRect(window, bounds);
+}
+
+void pin_restore(HWND window, HWND behind, int dx, int dy)
+{
+    RECT bounds;
+    if (!pin_bounds(window, &bounds))
+        return;
+    bool order = behind && IsWindow(behind);
+    SetWindowPos(window, behind, bounds.left + dx, bounds.top + dy, 0, 0,
+                 SWP_NOSIZE | SWP_NOACTIVATE | (order ? 0 : SWP_NOZORDER));
+    ShowWindow(window, SW_SHOWNOACTIVATE);
 }
 
 static void pin_menu(Pin *p, POINT at)
@@ -1601,7 +1646,8 @@ static void pin_menu(Pin *p, POINT at)
     if (!m)
         return;
     AppendMenuW(m, MF_STRING, CM_COPY, T(PM_COPY));
-    AppendMenuW(m, MF_STRING, CM_SAVE, T(PM_SAVE));
+    AppendMenuW(m, MF_STRING | (p->saving ? MF_GRAYED : 0), CM_SAVE, T(PM_SAVE));
+    AppendMenuW(m, MF_STRING | (ov_active() || p->saving ? MF_GRAYED : 0), CM_EDIT, T(PM_EDIT));
     if (ocr_there)
         AppendMenuW(m, MF_STRING, CM_OCR, T(PM_OCR));
     AppendMenuW(m, MF_STRING | (p->zoom == 1.f && p->alpha == 100 ? MF_GRAYED : 0), CM_RESET, T(PM_RESET));
@@ -1624,6 +1670,7 @@ static void pin_menu(Pin *p, POINT at)
     switch (cmd) {
     case CM_COPY: pin_copy(p); break;
     case CM_SAVE: pin_save(p); break;
+    case CM_EDIT: pin_edit(p); break;
     case CM_OCR: { /* the text of the picture as it was pinned, to the clipboard */
         RECT wr;
         GetWindowRect(h, &wr);
@@ -1638,9 +1685,9 @@ static void pin_menu(Pin *p, POINT at)
         set_zoom(p, 1.f, tl);
         break;
     }
-    case CM_TOP_ALL: /* the setting of the preferences, from here */
-        pin_top_all(!P.top_all);
-        config_set_pin_top(P.top_all);
+    case CM_TOP_ALL:
+        if (!pin_default_top_set(!P.top_all))
+            flash_label(p, T(PIN_SAVE_FAILED));
         break;
     case CM_TOP:
         p->top = !p->top;
@@ -1844,19 +1891,26 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
+    case WM_SYSKEYDOWN:
     case WM_KEYDOWN: {
         bool ctrl = GetKeyState(VK_CONTROL) < 0;
+        UINT mods = (ctrl ? MOD_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? MOD_SHIFT : 0) |
+                    (GetKeyState(VK_MENU) < 0 ? MOD_ALT : 0);
+        unsigned action = editor_binding((UINT)wp, mods);
         if (wp == VK_ESCAPE)
             DestroyWindow(h);
-        else if (ctrl && wp == 'C')
+        else if (wp == VK_SPACE && !mods && !(lp & (1u << 30)))
+            pin_edit(p);
+        else if (action == BK_COPY + 1)
             pin_copy(p);
-        else if (ctrl && wp == 'S')
+        else if (action == BK_SAVE + 1)
             pin_save(p);
-        else if (ctrl && wp == 'H') {
+        else if (mods == MOD_CONTROL && wp == 'H') {
             RECT r;
             GetWindowRect(h, &r);
             rack_store(p, r);
-        }
+        } else if (m == WM_SYSKEYDOWN)
+            return DefWindowProcW(h, m, wp, lp);
         return 0;
     }
     case WM_CONTEXTMENU: {
@@ -1886,7 +1940,10 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_NCDESTROY: {
+        RemovePropW(h, L"NonRudeHWND");
         SetWindowLongPtrW(h, GWLP_USERDATA, 0);
+        if (image_edit_pin() == h)
+            image_edit_pin_destroyed(h);
         Pin **pp = &P.list;
         while (*pp && *pp != p)
             pp = &(*pp)->next;
@@ -1932,24 +1989,25 @@ bool pin_init(HINSTANCE inst, HWND daemon)
     return RegisterClassW(&wc) != 0;
 }
 
-bool pin_add(Img *img, int x, int y, bool at_cursor)
+bool pin_try_add(Img *img, int x, int y, bool at_cursor)
 {
     Pin *p = mem_alloc(sizeof *p);
-    if (!p) {
-        img_destroy(img);
+    if (!p)
         return false;
-    }
     p->img = *img;
-    memset(img, 0, sizeof *img);
     p->zoom = 1.f;
     p->alpha = 100;
+    p->top = P.top_all;
     p->rack_style = RACK_STYLE_CLASSIC;
     int w = p->img.w, h = p->img.h;
     if (at_cursor) {
         POINT c = {0, 0};
         GetCursorPos(&c);
         MONITORINFO mi = {sizeof mi};
-        GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST), &mi);
+        if (!GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST), &mi)) {
+            mem_free(p);
+            return false;
+        }
         RECT wa = mi.rcWork;
         float fit = fminf(0.9f * (float)(wa.right - wa.left) / (float)w, 0.9f * (float)(wa.bottom - wa.top) / (float)h);
         if (fit < 1.f) {
@@ -1961,12 +2019,13 @@ bool pin_add(Img *img, int x, int y, bool at_cursor)
         y = CLAMPI((int)c.y - h / 2, (int)wa.top, (int)wa.bottom - h);
     }
     /* WS_CAPTION (non-client area removed in WM_NCCALCSIZE) gives the native DWM shadow. */
-    HWND hw = CreateWindowExW((P.top_all ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW, L"SnapRail.pin", L"SnapRail", WS_POPUP | WS_CAPTION, x, y, w,
+    HWND hw = CreateWindowExW((p->top ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW, L"SnapRail.pin", L"SnapRail", WS_POPUP | WS_CAPTION, x, y, w,
                               h, NULL, NULL, P.inst, p);
     if (!hw) {
-        pin_free(p);
+        mem_free(p);
         return false;
     }
+    memset(img, 0, sizeof *img);
     p->next = P.list;
     P.list = p;
     P.count++;
@@ -1976,16 +2035,33 @@ bool pin_add(Img *img, int x, int y, bool at_cursor)
     DwmSetWindowAttribute(hw, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof corner);
     BOOL still = TRUE; /* it is there at once: no opening or closing animation */
     DwmSetWindowAttribute(hw, DWMWA_TRANSITIONS_FORCEDISABLED, &still, sizeof still);
-    SetWindowPos(hw, P.top_all ? HWND_TOPMOST : HWND_TOP, x, y, w, h, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    SetPropW(hw, L"NonRudeHWND", (HANDLE)1);
+    SetWindowPos(hw, p->top ? HWND_TOPMOST : HWND_TOP, x, y, w, h, SWP_FRAMECHANGED | SWP_NOACTIVATE);
     pin_reveal(p, p->next);
     SetForegroundWindow(hw);
     return true;
 }
 
-void pin_also_save(void) { also_save(P.list->img.px, P.list->img.w, P.list->img.h); } /* pin_add puts the newest first */
+bool pin_add(Img *img, int x, int y, bool at_cursor)
+{
+    if (pin_try_add(img, x, y, at_cursor))
+        return true;
+    img_destroy(img);
+    return false;
+}
+
+void pin_also_save(int x, int y)
+{
+    if (P.list) {
+        const Img *img = &P.list->img;
+        also_save(img->px, img->w, img->h, x + img->w / 2, y + img->h / 2);
+    }
+}
 
 bool pin_any_visible(void)
 {
+    if (image_edit_pin())
+        return true;
     if (P.rack && P.rack_open && P.rack_revealed && !P.rack_global_hidden)
         return true;
     for (Pin *p = P.list; p; p = p->next)
@@ -1998,6 +2074,11 @@ void pin_toggle_all(void)
 {
     bool any_visible = pin_any_visible();
     if (any_visible) {
+        if (image_edit_pin()) {
+            ov_leave(LEAVE_CLOSE);
+            if (image_edit_pin())
+                return;
+        }
         if (P.rack && P.rack_open) {
             P.rack_global_hidden = true;
             rack_set_revealed(false, false);

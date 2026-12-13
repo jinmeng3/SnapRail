@@ -27,7 +27,8 @@
 - **QR recognition:** Press `Ctrl+Q` inside a screenshot selection. Results stay on your PC and can be copied.
 - **Formula recognition:** An optional CrispEmbed module converts screenshot selections to LaTeX locally with the Texo-Distill GGUF. Preferences let you choose Auto, Vulkan, AVX2, or CPU; accelerated backends fall back to CPU.
 - **Text recognition:** An optional OCR module recognizes text and tables locally.
-- **Scrolling screenshots:** Scroll a page and automatically stitch the captured content.
+- **Scrolling screenshots** automatically stitch content as you scroll up or down.
+- **Region recording** saves the selected area as MP4, WMV, or GIF. MP4 supports system and microphone audio. Set the frame rate and quality in Preferences.
 - **Lightweight:** Performance-sensitive capture, composition, and drawing code uses x86-64 assembly. The main program does not link the C runtime.
 - **Privacy:** Screenshots and recognition are processed locally. The app contains no ads.
 
@@ -81,6 +82,8 @@ The FormulaNet CPU backend is installed by the Windows installer. It can be remo
 | **Ctrl+Shift+C** | Copy recognized text from the selection |
 | **Ctrl+Q** | Recognize QR codes in the screenshot selection |
 | **Ctrl+L** | Scrolling screenshot |
+| **Ctrl+Shift+R** | Start recording the screenshot selection |
+| **Ctrl+Shift+G** | Start a GIF recording of the screenshot selection |
 | **Esc** | Cancel capture |
 | **Arrow keys, W A S D** | Move the pointer or selection; hold Shift to move 10 pixels at a time |
 | **Mouse wheel** | Change the window target while capturing; zoom a pin |

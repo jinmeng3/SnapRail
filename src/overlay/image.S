@@ -21,6 +21,7 @@
 #define K_WICBitmapPaletteTypeCustom 0
 #define K_GMEM_MOVEABLE 2
 #define K_CF_DIB 8
+#define K_CF_DIBV5 17
 #define K_CF_UNICODETEXT 13
 #define K_CF_HDROP 15
 #define K_BI_RGB 0
@@ -154,16 +155,11 @@ w_comdlg32:
         /* L"png" */
 w_png:
         .short 0x0070, 0x006E, 0x0067, 0x0000
-        /* L"%cSnapRail-%08x-%08x.tmp" */
-w_save_temp:
-        .short 0x25, 0x63, 0x53, 0x6e, 0x61, 0x70, 0x52, 0x61, 0x69, 0x6c, 0x2d
-        .short 0x25, 0x30, 0x38, 0x78, 0x2d, 0x25, 0x30, 0x38, 0x78, 0x2e, 0x74, 0x6d, 0x70, 0
 
         .bss
         .balign 8
 co_create:      .space 8                /* CoCreateInstance, once com_init succeeded */
 com_state:      .space 4                /* 0 untried, 1 ok, -1 failed */
-save_serial:    .space 4                /* temporary output names within this process */
 
 /* ---- COM / WIC ------------------------------------------------------------------- */
 
@@ -543,89 +539,7 @@ SFUNC white_matte
 
 /* ---- WIC files --------------------------------------------------------------------- */
 
-/* Reserve a unique file beside the destination, even when its basename is already at the filesystem limit. */
-SFUNC save_temp
-        PUSHREG rbx
-        PUSHREG rsi
-        PUSHREG rdi
-        PUSHREG r12
-        PUSHREG r13
-        ALLOC 64
-        ENDPROLOG
-        mov rbx, rcx
-        xor edx, edx
-        xor r8d, r8d
-        xor r9d, r9d
-        API GetFullPathNameW
-        test eax, eax
-        jz .Ltmp_ret
-        lea r12d, [rax + 32]            /* room for the temporary basename */
-        lea rcx, [r12 * 2]
-        call mem_alloc
-        test rax, rax
-        jz .Ltmp_ret
-        mov rsi, rax
-        mov rcx, rbx
-        mov edx, r12d
-        mov r8, rsi
-        lea r9, [rsp + 56]
-        API GetFullPathNameW
-        test eax, eax
-        jz .Ltmp_free
-        cmp eax, r12d
-        jae .Ltmp_free
-        mov rdi, qword ptr [rsp + 56]
-        test rdi, rdi
-        jz .Ltmp_free
-        mov r12d, 0x2e                  /* '.' gives a basename distinct from the destination */
-        cmp word ptr [rdi], r12w
-        jne 1f
-        mov r12d, 0x7e                  /* '~' if the destination name already starts with '.' */
-1:      API GetCurrentProcessId
-        mov r13d, eax
-.Ltmp_try:
-        mov eax, 1
-        lock xadd dword ptr [rip + save_serial], eax
-        mov dword ptr [rsp + 32], eax
-        mov rcx, rdi
-        lea rdx, [rip + w_save_temp]
-        mov r8d, r12d
-        mov r9d, r13d
-        API wsprintfW
-        mov rcx, rsi
-        mov edx, K_GENERIC_WRITE
-        xor r8d, r8d
-        xor r9d, r9d
-        mov qword ptr [rsp + 32], 1      /* CREATE_NEW */
-        mov qword ptr [rsp + 40], 0x80   /* FILE_ATTRIBUTE_NORMAL */
-        mov qword ptr [rsp + 48], 0
-        API CreateFileW
-        cmp rax, -1
-        jne .Ltmp_created
-        API GetLastError
-        cmp eax, 80                     /* ERROR_FILE_EXISTS */
-        je .Ltmp_try
-        jmp .Ltmp_free
-.Ltmp_created:
-        mov rcx, rax
-        API CloseHandle
-        mov rax, rsi
-        jmp .Ltmp_ret
-.Ltmp_free:
-        mov rcx, rsi
-        call mem_free
-        xor eax, eax
-.Ltmp_ret:
-        add rsp, 64
-        pop r13
-        pop r12
-        pop rdi
-        pop rsi
-        pop rbx
-        ret
-        ENDF
-
-/* bool image_save(const WCHAR *path, const uint32_t *px, int stride, int w, int h) */
+/* Encode to a private file. Pick the encoder using the final name. */
 #define IS_ST 40
 #define IS_ENC 48
 #define IS_FR 56
@@ -635,12 +549,12 @@ SFUNC save_temp
 #define IS_RB 96
 #define IS_IS24 100
 #define IS_Y 104
-#define IS_TMP_PATH 120
 #define IS_OK 108
 #define IS_N 112
 #define IS_J 116
 #define IS_H 240                        /* the 5th argument */
-FUNC image_save
+#define IS_FORMAT_PATH 248              /* the 6th argument */
+FUNC image_encode_file
         PUSHREG rbx
         PUSHREG rbp
         PUSHREG rsi
@@ -667,23 +581,18 @@ FUNC image_save
         mov qword ptr [rsp + IS_BAG], rax
         mov qword ptr [rsp + IS_ROWS], rax
         mov byte ptr [rsp + IS_OK], al
-        mov rcx, r12
-        call save_temp
-        mov qword ptr [rsp + IS_TMP_PATH], rax
-        test rax, rax
-        jz .Lis_out
         mov rcx, rbx
         lea rdx, [rsp + IS_ST]
         COM V_Factory_CreateStream
         test eax, eax
         js .Lis_out
         mov rcx, qword ptr [rsp + IS_ST]
-        mov rdx, qword ptr [rsp + IS_TMP_PATH]
+        mov rdx, r12
         mov r8d, K_GENERIC_WRITE
         COM V_Stream_InitializeFromFilename
         test eax, eax
         js .Lis_out
-        mov rcx, r12
+        mov rcx, qword ptr [rsp + IS_FORMAT_PATH]
         call container_for
         mov rcx, rbx
         mov rdx, rax
@@ -747,8 +656,10 @@ FUNC image_save
         cmp byte ptr [rsp + IS_IS24], 0
         cmove eax, ecx
         mov dword ptr [rsp + IS_RB], eax
-        mov ecx, eax
-        shl rcx, 7                      /* 128 rows per chunk */
+        mov ecx, 128
+        cmp ebp, ecx
+        cmovl ecx, ebp
+        imul rcx, rax                  /* at most 128 rows per chunk */
         call mem_alloc
         mov qword ptr [rsp + IS_ROWS], rax
         test rax, rax
@@ -826,25 +737,6 @@ FUNC image_save
         COM V_Release
 1:      mov rcx, rbx
         COM V_Release
-        mov rsi, qword ptr [rsp + IS_TMP_PATH]
-        test rsi, rsi
-        jz .Lis_result
-        cmp byte ptr [rsp + IS_OK], 0
-        je .Lis_delete
-        mov rcx, rsi
-        mov rdx, r12
-        mov r8d, 9                      /* MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH */
-        API MoveFileExW
-        test eax, eax
-        jnz .Lis_free_path
-        mov byte ptr [rsp + IS_OK], 0
-.Lis_delete:
-        mov rcx, rsi
-        API DeleteFileW
-.Lis_free_path:
-        mov rcx, rsi
-        call mem_free
-.Lis_result:
         movzx eax, byte ptr [rsp + IS_OK]
 .Lis_ret:
         add rsp, 136
@@ -1221,13 +1113,23 @@ SFUNC dib_to_img
         mov rbx, rcx                    /* bh */
         mov rsi, rdx                    /* size */
         mov rdi, r8                     /* out */
+        mov byte ptr [rsp + 96], 0      /* explicit alpha mask */
         cmp rsi, BIH_BYTES
         jb .Ldi_fail
         mov eax, dword ptr [rbx + BIH_SIZE]
-        cmp rax, BIH_BYTES
-        jb .Ldi_fail
         cmp rax, rsi
         ja .Ldi_fail
+        cmp eax, BIH_BYTES
+        je .Ldi_size_ok
+        cmp eax, BIH_BYTES + 12        /* headers with three or four inline masks */
+        je .Ldi_size_ok
+        cmp eax, BIH_BYTES + 16
+        je .Ldi_size_ok
+        cmp eax, 108                    /* BITMAPV4HEADER */
+        je .Ldi_size_ok
+        cmp eax, 124                    /* BITMAPV5HEADER */
+        jne .Ldi_fail
+.Ldi_size_ok:
         mov r12d, dword ptr [rbx + BIH_WIDTH]   /* w */
         mov r13d, dword ptr [rbx + BIH_HEIGHT]
         mov ecx, r13d
@@ -1238,6 +1140,10 @@ SFUNC dib_to_img
         jle .Ldi_fail
         test r13d, r13d
         jle .Ldi_fail
+        mov eax, r12d
+        imul rax, r13
+        cmp rax, 1 << 28               /* the same pixel limit as img_create */
+        ja .Ldi_fail
         cmp word ptr [rbx + BIH_PLANES], 1
         jne .Ldi_fail
         /* off = biSize + colors * 4 (+ the masks of a plain BITMAPINFOHEADER) */
@@ -1277,6 +1183,8 @@ SFUNC dib_to_img
         add r15, 12
 .Ldi_stride:
         movzx ecx, word ptr [rbx + BIH_BITCOUNT]
+        cmp ecx, 32
+        ja .Ldi_fail
         mov r14d, r12d
         imul r14, rcx
         add r14, 31
@@ -1314,10 +1222,13 @@ SFUNC dib_to_img
         test eax, eax
         jz .Ldi_std32
         cmp eax, K_BI_BITFIELDS
+        je .Ldi_masks
+        cmp eax, K_BI_ALPHABITFIELDS
         jne .Ldi_gdi
+.Ldi_masks:
         mov ecx, dword ptr [rbx + BIH_SIZE]
         cmp ecx, BIH_BYTES
-        je .Ldi_masks_safe               /* external masks were length-checked above */
+        je .Ldi_masks_safe              /* external masks were length-checked above */
         cmp ecx, BIH_BYTES + 12
         jb .Ldi_gdi                     /* 44- and 48-byte headers do not hold three masks */
 .Ldi_masks_safe:
@@ -1327,9 +1238,19 @@ SFUNC dib_to_img
         jne .Ldi_gdi
         cmp dword ptr [rbx + BIH_BYTES + 8], 0xFF
         jne .Ldi_gdi
+        cmp dword ptr [rbx + BIH_SIZE], BIH_BYTES + 16
+        jae .Ldi_alpha_mask
+        cmp eax, K_BI_ALPHABITFIELDS
+        jne .Ldi_std32
+        cmp dword ptr [rbx + BIH_SIZE], BIH_BYTES
+        jne .Ldi_gdi
+.Ldi_alpha_mask:
+        /* An explicit mask also covers the all-transparent case. */
+        cmp dword ptr [rbx + BIH_BYTES + 12], 0xFF000000
+        sete byte ptr [rsp + 96]
 .Ldi_std32:
-        /* Use alpha only when it carries information (all 0 or all 255 means opaque):
-         * the AND and OR of every pixel tell whether any alpha is below 255 or above 0. */
+        /* The AND and OR of every pixel tell whether any alpha is below 255 or
+         * above 0. An unmarked all-zero alpha channel is unused. */
         mov eax, r12d
         mov ecx, r13d
         imul rcx, rax                   /* w * h pixels */
@@ -1375,7 +1296,9 @@ SFUNC dib_to_img
         je 1f
         shr r9d, 24
         setnz bpl
-1:      /* rows: d = out->px + y * w, s = bits + stride * (top-down ? y : h - 1 - y) */
+        or bpl, byte ptr [rsp + 96]
+1:
+        /* rows: d = out->px + y * w, s = bits + stride * (top-down ? y : h - 1 - y) */
         mov r15, rsi
         cmp dword ptr [rbx + BIH_HEIGHT], 0
         jl 1f
@@ -1468,6 +1391,8 @@ SFUNC hdrop_first
         sub r14, rax                    /* bytes after pFiles */
         cmp dword ptr [rsi + DF_FWIDE], 0
         je .Lhd_ansi
+        test al, 1
+        jnz .Lhd_unlock
         shr r14, 1
         xor edx, edx
 .Lhd_wlen:
@@ -1482,7 +1407,7 @@ SFUNC hdrop_first
         jz .Lhd_unlock
         cmp rdx, r14
         jae .Lhd_unlock                 /* no terminator */
-        cmp rdx, 0x7fffffff
+        cmp rdx, 32767
         ja .Lhd_unlock
         mov rcx, r13
         call wcs_dup
@@ -1502,7 +1427,7 @@ SFUNC hdrop_first
         jz .Lhd_unlock
         cmp rax, r14
         jae .Lhd_unlock                 /* no terminator */
-        cmp rax, 0x7fffffff
+        cmp rax, 32767
         ja .Lhd_unlock
         mov r14, rax                    /* n */
         xor ecx, ecx
@@ -1547,6 +1472,53 @@ SFUNC hdrop_first
         ret
         ENDF
 
+/* int clip_read_dib(UINT format, Img *out): the clipboard is already open. */
+SFUNC clip_read_dib
+        PUSHREG rbx
+        PUSHREG rsi
+        PUSHREG rdi
+        ALLOC 32
+        ENDPROLOG
+        mov ebx, ecx
+        mov rsi, rdx
+        API IsClipboardFormatAvailable
+        test eax, eax
+        jz .Lcr_none
+        mov ecx, ebx
+        API GetClipboardData
+        test rax, rax
+        jz .Lcr_fail
+        mov rbx, rax
+        mov rcx, rax
+        API GlobalLock
+        test rax, rax
+        jz .Lcr_fail
+        mov rdi, rax
+        mov rcx, rbx
+        API GlobalSize
+        mov rcx, rdi
+        mov rdx, rax
+        mov r8, rsi
+        call dib_to_img
+        movzx esi, al
+        mov rcx, rbx
+        API GlobalUnlock
+        mov eax, esi
+        xor eax, 1
+        jmp .Lcr_ret
+.Lcr_fail:
+        mov eax, EXIT_FAIL
+        jmp .Lcr_ret
+.Lcr_none:
+        mov eax, EXIT_NOTHING
+.Lcr_ret:
+        add rsp, 32
+        pop rdi
+        pop rsi
+        pop rbx
+        ret
+        ENDF
+
 /* int clip_get_image(HWND owner, Img *out, bool text) */
 #define GI_TEXT 112                     /* the caller's slot of the third argument */
 FUNC clip_get_image
@@ -1571,35 +1543,37 @@ FUNC clip_get_image
         jnz 1f
         mov eax, EXIT_FAIL
         jmp .Lgi_ret
-1:      mov edi, EXIT_NOTHING           /* rc */
+1:
+        mov edi, EXIT_NOTHING           /* neither image format was offered yet */
         xor r12d, r12d                  /* file */
         xor r13d, r13d                  /* text */
-        mov ecx, K_CF_DIB
-        API IsClipboardFormatAvailable
+        xor ecx, ecx
+.Lgi_format:
+        API EnumClipboardFormats        /* original formats precede synthetic conversions */
         test eax, eax
         jz .Lgi_drop
-        mov ecx, K_CF_DIB
-        API GetClipboardData
-        test rax, rax
-        jz .Lgi_drop
-        mov rbx, rax
-        mov rcx, rax
-        API GlobalLock
-        test rax, rax
+        cmp eax, K_CF_DIBV5
+        je .Lgi_primary
+        cmp eax, K_CF_DIB
+        je .Lgi_primary
+        mov ecx, eax
+        jmp .Lgi_format
+.Lgi_primary:
+        mov r14d, eax
+        mov ecx, eax
+        mov rdx, rsi
+        call clip_read_dib
+        mov edi, eax
+        test eax, eax
         jz .Lgi_close
-        mov r14, rax
-        mov rcx, rbx
-        API GlobalSize
-        mov rcx, r14
-        mov rdx, rax
-        mov r8, rsi
-        call dib_to_img
-        xor edi, edi
-        test al, al
-        setz dil                        /* EXIT_OK or EXIT_FAIL */
-        mov rcx, rbx
-        API GlobalUnlock
-        jmp .Lgi_close
+        mov ecx, K_CF_DIB + K_CF_DIBV5
+        sub ecx, r14d                   /* try the other image format if the first failed */
+        mov rdx, rsi
+        call clip_read_dib
+        cmp eax, EXIT_NOTHING
+        cmovne edi, eax
+        cmp edi, EXIT_NOTHING
+        jne .Lgi_close
 .Lgi_drop:
         mov ecx, K_CF_HDROP
         API IsClipboardFormatAvailable
@@ -1644,6 +1618,14 @@ FUNC clip_get_image
         inc rdx
         jmp .Lgi_tlen
 .Lgi_tend:
+        cmp edx, 20000
+        jne 1f
+        movzx ecx, word ptr [r14 + rdx*2 - 2]
+        sub ecx, 0xD800
+        cmp ecx, 0x400
+        jae 1f
+        dec edx                         /* keep the UTF-16 limit between characters */
+1:
         mov rcx, r14
         call wcs_dup
         mov r13, rax
@@ -1884,7 +1866,7 @@ FUNC text_image_at
 
 /* ---- save dialog (out of process) ---------------------------------------------------------- */
 
-/* bool save_dialog(WCHAR *path, int cap) */
+/* bool save_dialog(WCHAR *path, int cap, int x, int y) */
 #define SD_EXE 112                      /* WCHAR[MAX_PATH] */
 #define SD_CMD 632                      /* Str */
 #define SD_SA 648
@@ -1897,14 +1879,18 @@ FUNC text_image_at
 #define SD_N 868
 #define SD_BUF 872                      /* WCHAR[MAX_PATH * 2 + 1] */
 #define SD_BUFBYTES 1042
+#define SD_AT 1920                      /* x, y */
+#define SD_FRAME 1936
 FUNC save_dialog
         PUSHREG rbx
         PUSHREG rsi
         PUSHREG rdi
-        ALLOC 1920
+        ALLOC SD_FRAME
         ENDPROLOG
         mov rbx, rcx                    /* path */
         mov esi, edx                    /* cap */
+        mov dword ptr [rsp + SD_AT], r8d
+        mov dword ptr [rsp + SD_AT + 4], r9d
         xor ecx, ecx
         lea rdx, [rsp + SD_EXE]
         mov r8d, K_MAX_PATH
@@ -1920,6 +1906,8 @@ FUNC save_dialog
         lea rdx, [rip + w_arg]
         call str_add
         lea rcx, [rsp + SD_CMD]
+        mov edx, dword ptr [rsp + SD_AT]
+        mov r8d, dword ptr [rsp + SD_AT + 4]
         call save_dialog_args           /* the name and the folders (main.c) */
         cmp qword ptr [rsp + SD_CMD + STR_P], 0
         je .Lsd_false
@@ -2045,7 +2033,7 @@ FUNC save_dialog
 .Lsd_false:
         xor eax, eax
 .Lsd_ret:
-        add rsp, 1920
+        add rsp, SD_FRAME
         pop rdi
         pop rsi
         pop rbx

@@ -6,8 +6,7 @@
  * all of it is gone when the helper leaves.
  *
  * The background program's side (the first half of this file):
- *   ocr_warm()   the mouse is over a text button: start the helper, so the module
- *                is loaded by the click
+ *   ocr_warm()   start the helper while an OCR shortcut is choosing its region
  *   ocr_panel()  "recognize text": show the panel beside the selection, or hide it
  *   ocr_follow() called by the capture's refresh while the panel shows: a selection
  *                that changed is read again
@@ -29,13 +28,15 @@
 #include "ocr_translate_text.h"
 #include "config.h"
 #include "image.h"
-#include "overlay.h"
 #include "lang.h"
+#include "overlay.h"
+#include "ov_rot.h"
 #include "settings.h"
 #include "../translate/translate.h"
 #include "shot.h"
 #include "ov_layout.inc"
 #include <dwmapi.h>
+#include <limits.h>
 #include <math.h>
 
 static bool qr_is_web_url(const WCHAR *text)
@@ -108,6 +109,7 @@ static bool qr_open_web_url(HWND owner, const WCHAR *url)
 #define NOTICE_CLASS L"SnapRail.notice"
 #define HUB_CLASS L"SnapRail.ocr"
 #define HELPER_IDLE_MS 15000 /* how long a helper with nothing to do stays */
+#define HELPER_RETIRED LONG_MIN /* high bit, preserving any already-reserved work on pipe EOF */
 
 enum { OP_PANEL = 1, OP_COPY, OP_HIDE };
 
@@ -133,42 +135,30 @@ void finish(int act);
 void refresh(void);
 bool ov_begin(void);
 bool ov_active(void);
-extern const int32_t kTbOrder[], kTbPlain[], kTbOrderNoQR[], kTbPlainNoQR[];
-extern const int32_t kTbOrderFormula[], kTbPlainFormula[], kTbOrderNoQRFormula[], kTbPlainNoQRFormula[];
-extern const int32_t *tb_order;
-extern int32_t tb_count;
-extern uint32_t ovp_scale_key; /* what the overlay's table of sizes was made for (ov_paint.S) */
 
 uint8_t ocr_panel_on; /* read by refresh(): call ocr_follow() */
 uint8_t ocr_there;
 uint8_t qr_there;
-extern uint8_t formula_there;
-extern void formula_refresh(void);
+void formula_refresh(void);
 
 static struct {
     SRWLOCK lock;
     HANDLE proc, pipe; /* the helper and the pipe to its standard input */
     HWND panel_owner;
     uint64_t panel_token, panel_session;
+    LONG *pending;     /* one shared view per helper, until the daemon forgets it */
     RECT sent;         /* the selection the panel was last given */
+    uint32_t sent_rot; /* its rotation version */
     bool seen;         /* the panel has been on the screen */
     int then;          /* a text capture waits for its selection: 1 show the text, 2 copy it */
 } H;
 
-/* Optional modules determine what the toolbar offers. Looked up when they can have changed,
- * never on the way to a capture. */
+/* Refresh the feature flags used by the toolbar and capture menu. */
 void ocr_refresh(void)
 {
     ocr_there = ocr_installed() || ocr_packed();
     qr_there = qr_installed();
     formula_refresh();
-    if (formula_there)
-        tb_order = ocr_there ? (qr_there ? kTbOrderFormula : kTbOrderNoQRFormula)
-                             : (qr_there ? kTbPlainFormula : kTbPlainNoQRFormula);
-    else
-        tb_order = ocr_there ? (qr_there ? kTbOrder : kTbOrderNoQR) : (qr_there ? kTbPlain : kTbPlainNoQR);
-    tb_count = TB_ITEMS - (ocr_there ? 0 : 2) - (qr_there ? 0 : 1) - (formula_there ? 0 : 2);
-    ovp_scale_key = ~0u; /* that table has the bar's width, counted from the old order */
 }
 
 static void helper_drop(void)
@@ -176,39 +166,71 @@ static void helper_drop(void)
     if (H.proc) {
         CloseHandle(H.proc);
         CloseHandle(H.pipe);
+        UnmapViewOfFile(H.pending);
         H.proc = H.pipe = NULL;
+        H.pending = NULL;
     }
+}
+
+/* A sender reserves a packet before writing; the helper retires only when no
+ * reservation remains. Writing into the pipe does not, by itself, wake its UI
+ * before the next timer decides to exit. */
+static bool helper_reserve(LONG *pending)
+{
+    LONG count = InterlockedCompareExchange(pending, 0, 0);
+    while (count >= 0 && count < LONG_MAX) {
+        LONG previous = InterlockedCompareExchange(pending, count + 1, count);
+        if (previous == count)
+            return true;
+        count = previous;
+    }
+    return false;
+}
+
+static void helper_delivered(LONG *pending)
+{
+    if (pending)
+        InterlockedDecrement(pending);
 }
 
 static bool helper_start(void)
 {
-    if (H.proc && WaitForSingleObject(H.proc, 0) == WAIT_TIMEOUT)
+    if (H.proc && WaitForSingleObject(H.proc, 0) == WAIT_TIMEOUT &&
+        InterlockedCompareExchange(H.pending, 0, 0) >= 0)
         return true;
     helper_drop();
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
     HANDLE rd = NULL, wr = NULL;
-    WCHAR exe[MAX_PATH * 2];
-    DWORD len = GetModuleFileNameW(NULL, exe, COUNTOF(exe));
-    if (!len || len >= COUNTOF(exe) || !CreatePipe(&rd, &wr, &sa, 0))
+    WCHAR exe[MAX_PATH * 2], cmd[COUNTOF(exe) + 32];
+    DWORD length = GetModuleFileNameW(NULL, exe, COUNTOF(exe));
+    if (!length || length >= COUNTOF(exe) || !CreatePipe(&rd, &wr, &sa, 0))
         return false;
-    Str cmd = {0};
-    str_add_quoted(&cmd, exe);
-    str_add(&cmd, L" --ocr");
+    HANDLE lifetime = CreateFileMappingW(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, sizeof(LONG), NULL);
+    LONG *pending = lifetime ? MapViewOfFile(lifetime, FILE_MAP_WRITE, 0, 0, sizeof *pending) : NULL;
+    cmd[0] = L'"';
+    memcpy(cmd + 1, exe, length * sizeof *exe);
+    wsprintfW(cmd + length + 1, L"\" --ocr %lu", (DWORD)(UINT_PTR)lifetime);
     STARTUPINFOW si = {sizeof si};
     si.dwFlags = STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK;
     si.hStdInput = rd;
     PROCESS_INFORMATION pi;
-    AllowSetForegroundWindow(ASFW_ANY);
-    bool ok = cmd.p && spawn_inheriting(exe, cmd.p, &si, &rd, 1, 0, &pi);
-    str_free(&cmd);
+    const HANDLE inherit[] = {rd, lifetime};
+    if (pending)
+        AllowSetForegroundWindow(ASFW_ANY);
+    bool ok = pending && spawn_inheriting(exe, cmd, &si, inherit, COUNTOF(inherit), 0, &pi);
     CloseHandle(rd);
+    if (lifetime)
+        CloseHandle(lifetime);
     if (!ok) {
+        if (pending)
+            UnmapViewOfFile(pending);
         CloseHandle(wr);
         return false;
     }
     CloseHandle(pi.hThread);
     H.proc = pi.hProcess;
     H.pipe = wr;
+    H.pending = pending;
     return true;
 }
 
@@ -237,7 +259,14 @@ typedef struct {
     RECT r; /* in the screenshot */
     const uint32_t *px;
     int w, h;
+    bool rotated;
 } Pic;
+
+static bool ocr_size_valid(int w, int h)
+{
+    return w > 0 && h > 0 && w <= SNAPRAIL_OCR_MAX_DIM && h <= SNAPRAIL_OCR_MAX_DIM &&
+           (uint64_t)w * h <= SNAPRAIL_OCR_MAX_PIXELS;
+}
 
 static void panel_token_text(uint64_t token, WCHAR *text)
 {
@@ -251,7 +280,7 @@ bool ocr_panel_matches(const WCHAR *token)
     panel_token_text(H.panel_token, expected);
     bool match = token && !lstrcmpW(token, expected) && IsWindow(H.panel_owner) &&
                  (!H.panel_session || (ov_active() && ov_session_id() == H.panel_session &&
-                  rect_eq(&H.sent, OV_RC(OV_SEL))));
+                  rect_eq(&H.sent, OV_RC(OV_SEL)) && H.sent_rot == ov_rot_ver()));
     if (match) H.panel_owner = NULL;
     ReleaseSRWLockExclusive(&H.lock);
     return match;
@@ -269,10 +298,11 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
     if (at)
         wire.at = *at;
     if (pic) {
-        wire.w = pic->px ? pic->w : pic->r.right - pic->r.left;
-        wire.h = pic->px ? pic->h : pic->r.bottom - pic->r.top;
-        if (wire.w <= 0 || wire.h <= 0 || wire.w > SNAPRAIL_OCR_MAX_DIM || wire.h > SNAPRAIL_OCR_MAX_DIM ||
-            (uint64_t)wire.w * wire.h > SNAPRAIL_OCR_MAX_PIXELS)
+        wire.w = pic->w;
+        wire.h = pic->h;
+        if (!ocr_size_valid(wire.w, wire.h))
+            return false;
+        if (!pic->px && !pic->rotated && pic->sh->gaps && !shot_region_ready(pic->sh, pic->r))
             return false;
         size_t bytes = (size_t)wire.w * wire.h * 4;
         map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, (DWORD)((uint64_t)bytes >> 32), (DWORD)bytes, NULL);
@@ -284,7 +314,13 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
         }
         if (pic->px)
             memcpy(view, pic->px, bytes);
-        else
+        else if (pic->rotated) {
+            if (!ov_rot_copy_shot(pic->sh, view, wire.w, wire.h)) {
+                UnmapViewOfFile(view);
+                CloseHandle(map);
+                return false;
+            }
+        } else
             shot_copy(pic->sh, pic->r, view, wire.w);
         UnmapViewOfFile(view);
     }
@@ -298,20 +334,33 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
     for (int attempt = 0; attempt < 2 && !ok; attempt++) {
         if (op == OP_HIDE ? !H.proc : !helper_start())
             break; /* nobody to hide anything, or no helper to be had */
+        if (!helper_reserve(H.pending)) {
+            helper_drop();
+            continue; /* retirement won the race with the reservation */
+        }
         HANDLE theirs = NULL;
         DWORD wrote;
         if (map && !DuplicateHandle(GetCurrentProcess(), map, H.proc, &theirs, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+            helper_delivered(H.pending);
             helper_drop();
             continue;
         }
         wire.map = (uint64_t)(UINT_PTR)theirs;
         ok = WriteFile(H.pipe, &wire, sizeof wire, &wrote, NULL) && wrote == sizeof wire;
-        if (!ok)
+        if (!ok) {
+            if (theirs)
+                DuplicateHandle(H.proc, theirs, NULL, NULL, 0, FALSE, DUPLICATE_CLOSE_SOURCE);
+            helper_delivered(H.pending);
             helper_drop(); /* it had left: once more, with a new one */
+        }
     }
     if (ok && op == OP_PANEL) {
         H.panel_owner = owner;
         H.panel_session = pic->px ? 0 : ov_session_id();
+        if (H.panel_session) {
+            H.sent = pic->r;
+            H.sent_rot = ov_rot_ver();
+        }
     }
     ReleaseSRWLockExclusive(&H.lock);
     if (map)
@@ -342,14 +391,41 @@ void ocr_hide(void)
 static Pic selection(RECT *at)
 {
     const Shot *sh = (const Shot *)(O + OV_SHOT);
-    Pic pic = {sh, *OV_RC(OV_SEL), NULL, 0, 0};
-    at->left = sh->vx + pic.r.left, at->top = sh->vy + pic.r.top;
-    at->right = sh->vx + pic.r.right, at->bottom = sh->vy + pic.r.bottom;
+    bool rot = ov_rot_active();
+    RECT r = *OV_RC(OV_SEL);
+    Pic pic = {sh, r, NULL, rot ? ov_rot_out_w() : r.right - r.left,
+                           rot ? ov_rot_out_h() : r.bottom - r.top, rot};
+    at->left = sh->vx + r.left, at->top = sh->vy + r.top;
+    at->right = sh->vx + r.right, at->bottom = sh->vy + r.bottom;
     return pic;
+}
+
+static bool qr_write(HANDLE pipe, const uint32_t *pixels, DWORD bytes)
+{
+    const BYTE *data = (const BYTE *)pixels;
+    while (bytes) {
+        DWORD sent;
+        if (!WriteFile(pipe, data, bytes, &sent, NULL) || !sent)
+            return false;
+        data += sent;
+        bytes -= sent;
+    }
+    return true;
 }
 
 static bool qr_write_pixels(HANDLE pipe, const Pic *pic, int w, int h)
 {
+    if (pic->rotated) {
+        DWORD bytes = (DWORD)((size_t)w * h * sizeof(uint32_t));
+        uint32_t *pixels = VirtualAlloc(NULL, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!pixels)
+            return false;
+        bool ok = ov_rot_copy_shot(pic->sh, pixels, w, h) && qr_write(pipe, pixels, bytes);
+        VirtualFree(pixels, 0, MEM_RELEASE);
+        return ok;
+    }
+    if (pic->sh->gaps && !shot_region_ready(pic->sh, pic->r))
+        return false;
     uint32_t pixels[1 << 14];
     int cap = COUNTOF(pixels);
     for (int y = 0; y < h;) {
@@ -358,13 +434,8 @@ static bool qr_write_pixels(HANDLE pipe, const Pic *pic, int w, int h)
             int cols = w <= cap ? w : MINI(w - x, cap);
             RECT r = {pic->r.left + x, pic->r.top + y, pic->r.left + x + cols, pic->r.top + y + rows};
             shot_copy(pic->sh, r, pixels, cols);
-            DWORD bytes = (DWORD)((size_t)cols * rows * sizeof(*pixels)), sent = 0;
-            while (sent < bytes) {
-                DWORD n = 0;
-                if (!WriteFile(pipe, (BYTE *)pixels + sent, bytes - sent, &n, NULL) || !n)
-                    return false;
-                sent += n;
-            }
+            if (!qr_write(pipe, pixels, (DWORD)((size_t)cols * rows * sizeof *pixels)))
+                return false;
             x += cols;
         }
         y += rows;
@@ -389,7 +460,7 @@ void qr_scan(void)
 
     RECT screen_at;
     Pic pic = selection(&screen_at);
-    int w = pic.r.right - pic.r.left, h = pic.r.bottom - pic.r.top;
+    int w = pic.w, h = pic.h;
     if (w <= 0 || h <= 0 || w > 32768 || h > 32768 || (uint64_t)w * h > 16u * 1024u * 1024u) {
         MessageBoxW(*(HWND *)(O + OV_HWND), T(QR_ERROR), T(QR_TITLE), MB_OK | MB_ICONERROR);
         return;
@@ -511,7 +582,8 @@ void ocr_follow(void)
         return;
     }
     RECT sel = *OV_RC(OV_SEL);
-    if (OV_I32(OV_DRAG) != DR_NONE || rect_eq(&sel, &H.sent))
+    uint32_t rver = ov_rot_ver();
+    if (OV_I32(OV_DRAG) != DR_NONE || (rect_eq(&sel, &H.sent) && rver == H.sent_rot))
         return; /* still being dragged, or read already */
     if (!panel_alive()) {
         ocr_panel_on = 0;
@@ -519,10 +591,8 @@ void ocr_follow(void)
     }
     RECT at;
     Pic pic = selection(&at);
-    if (job_send(OP_PANEL, &pic, &at, *(HWND *)(O + OV_HWND)))
-        H.sent = sel;
-    else
-        ocr_panel_on = 0;
+    if (!job_send(OP_PANEL, &pic, &at, *(HWND *)(O + OV_HWND)))
+        ocr_hide();
 }
 
 static bool module_there(void)
@@ -553,17 +623,20 @@ void ocr_panel(void)
         return;
     }
     memset(&H.sent, 0, sizeof H.sent);
+    H.sent_rot = 0;
     H.seen = false;
     ocr_panel_on = 1;
     ocr_follow();
+    if (ocr_panel_on)
+        capture_note(END_TEXT, NULL, true);
 }
 
 void ocr_copy(void)
 {
     RECT at;
     Pic pic = selection(&at);
-    if (module_there())
-        job_send(OP_COPY, &pic, &at, NULL);
+    if (module_there() && job_send(OP_COPY, &pic, &at, NULL))
+        capture_note(END_TEXT, NULL, true);
 }
 
 void ocr_then(int mode)
@@ -599,7 +672,7 @@ void ocr_capture(bool copy)
 
 bool ocr_picture(const uint32_t *px, int w, int h, RECT beside, HWND owner)
 {
-    Pic pic = {NULL, {0, 0, 0, 0}, px, w, h};
+    Pic pic = {NULL, {0, 0, 0, 0}, px, w, h, false};
     if (!module_there())
         return false;
     H.seen = false;
@@ -638,7 +711,7 @@ void ocr_picture_hide(void) { job_send(OP_HIDE, NULL, NULL, NULL); }
 
 typedef struct {
     Wire wire;
-    uint32_t generation;
+    uint64_t generation;
     bool good, table;
     Str plain, tab; /* the text line by line, and as a table when it is one */
     WCHAR why[160];
@@ -647,12 +720,13 @@ typedef struct {
     HWND hub;
     WCHAR *source;
     Str translated;
-    uint32_t generation;
+    uint64_t generation;
     bool good, table, changed;
 } TranslateJob;
 
 static bool text_is_mostly_han(const WCHAR *text);
 static bool translate_table_text(const WCHAR *source, Str *translated, bool *changed);
+static PVOID volatile unposted_translation;
 
 static DWORD WINAPI translate_thread(void *arg)
 {
@@ -670,11 +744,8 @@ static DWORD WINAPI translate_thread(void *arg)
         }
         mem_free(normalized);
     }
-    if (!PostMessageW(job->hub, WM_APP_TRANSLATED, 0, (LPARAM)job)) {
-        mem_free(job->source);
-        str_free(&job->translated);
-        mem_free(job);
-    }
+    if (!PostMessageW(job->hub, WM_APP_TRANSLATED, 0, (LPARAM)job))
+        InterlockedExchangePointer(&unposted_translation, job);
     return 0;
 }
 
@@ -699,10 +770,13 @@ static struct {
     int table_px; /* how wide the table's columns are together */
     int status_right; /* right edge of the footer status text */
     const WCHAR *status; /* a line at the bottom left, or NULL */
-    Wire *next;   /* the newest job not started; an older one waiting is dropped */
+    Wire *next_panel, *next_copy; /* coalesce previews separately from explicit copies */
+    PVOID volatile unposted_result; /* one worker, used only when its completion message could not be posted */
+    uint64_t panel_generation;
     bool running; /* the reading thread is at work */
     bool eof;
-    uint32_t generation;
+    LONG input_ended; /* also visible if the pipe thread could not post EOF */
+    LONG *pending;   /* this view lives for the helper process, including its reader thread */
     DWORD idle; /* tick of the last sign of work */
 } U;
 
@@ -811,7 +885,6 @@ static void notice_show(const WCHAR *line, const WCHAR *more, int stay_ms)
             return;
         int round = 2; /* DWMWCP_ROUND, Windows 11; ignored before */
         DwmSetWindowAttribute(N.hwnd, 33, &round, sizeof round);
-        SetWindowDisplayAffinity(N.hwnd, 0x11); /* WDA_EXCLUDEFROMCAPTURE: never in the next screenshot */
     }
     float s = dpi_scale_at(N.at);
     HDC dc = GetDC(N.hwnd);
@@ -841,6 +914,8 @@ static void notice_show(const WCHAR *line, const WCHAR *more, int stay_ms)
     N.alpha = 235;
     KillTimer(N.hwnd, TIMER_FADE);
     SetLayeredWindowAttributes(N.hwnd, 0, (BYTE)N.alpha, LWA_ALPHA);
+    /* Server 2022 needs an initialized layered surface before it can exclude it. */
+    SetWindowDisplayAffinity(N.hwnd, 0x11);
     SetWindowPos(N.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(N.hwnd, NULL, TRUE);
     UpdateWindow(N.hwnd);
@@ -1052,11 +1127,9 @@ static void job_drop(Wire *w)
 
 static void panel_hide(bool by_user)
 {
-    U.generation++;
-    if (U.next && U.next->op == OP_PANEL) {
-        job_drop(U.next);
-        U.next = NULL;
-    }
+    job_drop(U.next_panel);
+    U.next_panel = NULL;
+    U.panel_generation++;
     KillTimer(U.hub, TIMER_SLOW);
     if (!U.panel || !IsWindowVisible(U.panel))
         return;
@@ -1069,8 +1142,11 @@ static void panel_hide(bool by_user)
  * had, the panel stays with its text for another try. */
 static void panel_copy(void)
 {
+    if (!U.edit || !IsWindowEnabled(U.copy))
+        return;
     int n = GetWindowTextLengthW(U.edit);
-    if (!n || !IsWindowEnabled(U.copy)) return;
+    if (n <= 0)
+        return;
     WCHAR *t = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
     if (!t)
         return;
@@ -1175,10 +1251,6 @@ static void panel_place(const Wire *w)
     U.owner = owner, U.at = sel;
     U.daemon = (HWND)(UINT_PTR)w->daemon;
     U.panel_token = w->panel_token;
-    U.generation++;
-    str_free(&U.original);
-    U.translated = false;
-    SetWindowTextW(U.translate, T(OCR_TRANSLATE));
     if (!U.panel) {
         WNDCLASSW wc = {0};
         wc.style = CS_DROPSHADOW;
@@ -1216,23 +1288,26 @@ static void panel_place(const Wire *w)
         U.status = NULL;
         ShowWindow(U.translate, SW_HIDE);
     }
-    bool fresh = !IsWindowVisible(U.panel);
-    if (fresh)
+    if (!IsWindowVisible(U.panel))
         U.pw = 0;
     panel_move();
-    if (fresh) { /* empty until this selection's text is here */
-        U.plain.n = U.tab.n = 0;
-        str_free(&U.original);
-        U.translated = false;
-        U.as_table = false;
-        ShowWindow(U.table, SW_HIDE);
-        ShowWindow(U.mark, SW_HIDE);
-        ShowWindow(U.translate, SW_HIDE);
-        panel_layout();
-        edit_make();
-        EnableWindow(U.copy, FALSE);
-        panel_status(NULL);
-    }
+    str_free(&U.plain);
+    str_free(&U.tab);
+    str_free(&U.md);
+    str_free(&U.original);
+    U.translated = false;
+    U.as_table = false;
+    ShowWindow(U.table, SW_HIDE);
+    ShowWindow(U.mark, SW_HIDE);
+    ShowWindow(U.translate, SW_HIDE);
+    panel_layout();
+    edit_make();
+    EnableWindow(U.edit, FALSE);
+    EnableWindow(U.copy, FALSE);
+    EnableWindow(U.table, FALSE);
+    EnableWindow(U.mark, FALSE);
+    EnableWindow(U.translate, FALSE);
+    panel_status(T(OCR_WORKING));
     InvalidateRect(U.panel, NULL, FALSE);
     UpdateWindow(U.panel);
 }
@@ -1473,7 +1548,7 @@ failed:
 
 static void panel_translate(void)
 {
-    if (U.translate_running || U.running || U.next || !U.panel || !IsWindowVisible(U.panel))
+    if (U.translate_running || U.running || U.next_panel || U.next_copy || !U.panel || !IsWindowVisible(U.panel))
         return;
     if (U.translated) {
         if (U.as_table) {
@@ -1533,7 +1608,7 @@ static void panel_translate(void)
     job->hub = U.hub;
     job->source = source;
     job->table = table;
-    job->generation = U.generation;
+    job->generation = U.panel_generation;
     U.translate_running = true;
     EnableWindow(U.edit, FALSE);
     EnableWindow(U.translate, FALSE);
@@ -1564,7 +1639,7 @@ static void panel_translate(void)
 static void translate_done(TranslateJob *job)
 {
     U.translate_running = false;
-    if (job->generation == U.generation && U.panel && IsWindowVisible(U.panel)) {
+    if (job->generation == U.panel_generation && U.panel && IsWindowVisible(U.panel)) {
         EnableWindow(U.edit, TRUE);
         if (job->table) {
             EnableWindow(U.table, TRUE);
@@ -1630,73 +1705,81 @@ static DWORD WINAPI read_thread(void *arg)
     const Wire *w = &r->wire;
     HANDLE map = (HANDLE)(UINT_PTR)w->map;
     const uint32_t *pic = NULL;
-    if (map && w->w > 0 && w->h > 0 && w->w <= SNAPRAIL_OCR_MAX_DIM && w->h <= SNAPRAIL_OCR_MAX_DIM &&
-        (uint64_t)w->w * w->h <= SNAPRAIL_OCR_MAX_PIXELS)
+    if (map)
         pic = MapViewOfFile(map, FILE_MAP_READ, 0, 0, (SIZE_T)w->w * w->h * sizeof *pic);
     OcrOut out;
     POINT mid = {(w->at.left + w->at.right) / 2, (w->at.top + w->at.bottom) / 2};
     r->good = pic && ocr_run(pic, w->w, w->w, w->h, dpi_scale_at(mid), &out);
     if (r->good) {
-        ocr_text(&out, L' ', &r->plain);
-        r->table = ocr_table(&out, pic, w->w, w->w, w->h, &r->tab);
+        r->good = ocr_text(&out, L' ', &r->plain);
+        if (r->good)
+            r->table = ocr_table(&out, pic, w->w, w->w, w->h, &r->tab);
         ocr_free(&out);
-    } else {
-        lstrcpynW(r->why, pic ? ocr_error() : L"", COUNTOF(r->why));
     }
+    if (!r->good)
+        lstrcpynW(r->why, pic ? ocr_error() : L"", COUNTOF(r->why));
     if (pic)
         UnmapViewOfFile(pic);
-    if (map) CloseHandle(map);
-    if (!PostMessageW(U.hub, WM_APP_DONE, 0, (LPARAM)r)) {
-        str_free(&r->plain);
-        str_free(&r->tab);
-        mem_free(r);
-    }
+    CloseHandle(map);
+    if (!PostMessageW(U.hub, WM_APP_DONE, 0, (LPARAM)r))
+        InterlockedExchangePointer(&U.unposted_result, r);
     return 0;
 }
 
 static void job_pump(void)
 {
-    if (U.running || U.translate_running || !U.next)
-        return;
-    Result *r = mem_alloc(sizeof *r);
-    HANDLE th = NULL;
-    if (r) {
-        r->wire = *U.next;
-        r->generation = U.generation;
-        if (ocr_backend_preference() != (int)U.next->backend) translate_unload();
-        ocr_set_backend((int)U.next->backend);
-        th = CreateThread(NULL, 0, read_thread, r, 0, NULL);
+    while (!U.running && !U.translate_running && (U.next_copy || U.next_panel)) {
+        Wire **queue = U.next_copy ? &U.next_copy : &U.next_panel;
+        Wire *w = *queue;
+        *queue = NULL;
+        bool copy = w->op == OP_COPY;
+        Result *r = mem_alloc(sizeof *r);
+        HANDLE th = NULL;
+        if (r) {
+            r->wire = *w;
+            r->generation = U.panel_generation;
+            if (ocr_backend_preference() != (int)w->backend)
+                translate_unload();
+            ocr_set_backend((int)w->backend);
+            th = CreateThread(NULL, 0, read_thread, r, 0, NULL);
+        }
+        if (copy)
+            N.at = (POINT){(w->at.left + w->at.right) / 2, (w->at.top + w->at.bottom) / 2};
+        if (th) {
+            CloseHandle(th);
+            mem_free(w);
+            U.running = true;
+            SetTimer(U.hub, TIMER_SLOW, 350, NULL);
+        } else {
+            mem_free(r);
+            job_drop(w);
+            if (copy)
+                notice_show(T(OCR_FAILED), NULL, 3000);
+            else
+                panel_status(T(OCR_FAILED));
+        }
     }
-    if (th) {
-        CloseHandle(th);
-        mem_free(U.next);
-        U.running = true;
-        SetTimer(U.hub, TIMER_SLOW, 350, NULL);
-    } else {
-        mem_free(r);
-        job_drop(U.next);
-    }
-    U.next = NULL;
 }
 
 static void job_take(Wire *w)
 {
     if (w->op == OP_HIDE) {
         panel_hide(false);
-        mem_free(w);
+        job_drop(w);
         return;
     }
+    if ((w->op != OP_PANEL && w->op != OP_COPY) || !w->map || !ocr_size_valid(w->w, w->h)) {
+        job_drop(w);
+        return;
+    }
+    Wire **queue = &U.next_copy;
     if (w->op == OP_PANEL) {
+        U.panel_generation++;
         panel_place(w);
-        EnableWindow(U.edit, FALSE);
-        EnableWindow(U.copy, FALSE);
-        EnableWindow(U.table, FALSE);
-        EnableWindow(U.mark, FALSE);
-        EnableWindow(U.translate, FALSE);
-    } else
-        N.at.x = (w->at.left + w->at.right) / 2, N.at.y = (w->at.top + w->at.bottom) / 2;
-    job_drop(U.next);
-    U.next = w;
+        queue = &U.next_panel;
+    }
+    job_drop(*queue);
+    *queue = w;
     job_pump();
 }
 
@@ -1705,7 +1788,7 @@ static void job_done(Result *r)
     U.running = false;
     KillTimer(U.hub, TIMER_SLOW);
     if (r->wire.op == OP_PANEL) {
-        if (r->generation == U.generation && U.panel && IsWindowVisible(U.panel))
+        if (r->generation == U.panel_generation && U.panel && IsWindowVisible(U.panel))
             panel_fill(r);
     } else if (!r->good) {
         notice_show(T(OCR_FAILED), r->why, 3000);
@@ -1724,21 +1807,51 @@ static void job_done(Result *r)
     job_pump();
 }
 
-/* Anything on the screen or being read. A job that has just arrived is no concern
- * here: the pipe's thread posts it, and posted messages come before timers. */
+/* Anything on the screen or already accepted by the UI. In-flight packets are
+ * counted separately, including ones the pipe's thread has not seen yet. */
 static bool at_work(void)
 {
-    return U.running || U.translate_running || U.next || (U.panel && IsWindowVisible(U.panel)) || (N.hwnd && IsWindowVisible(N.hwnd));
+    return U.running || U.translate_running || U.next_panel || U.next_copy ||
+           (U.panel && IsWindowVisible(U.panel)) || (N.hwnd && IsWindowVisible(N.hwnd));
 }
 
 static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
-    case WM_APP_JOB: job_take((Wire *)lp); return 0;
-    case WM_APP_DONE: job_done((Result *)lp); return 0;
-    case WM_APP_TRANSLATED: translate_done((TranslateJob *)lp); return 0;
-    case WM_APP_EOF: U.eof = true; return 0;
+    case WM_APP_JOB:
+        job_take((Wire *)lp);
+        helper_delivered(U.pending);
+        return 0;
+    case WM_APP_DONE:
+        if (lp)
+            job_done((Result *)lp);
+        return 0;
+    case WM_APP_TRANSLATED:
+        translate_done((TranslateJob *)lp);
+        return 0;
+    case WM_APP_EOF:
+        U.eof = true;
+        panel_hide(false);
+        return 0;
     case WM_TIMER:
+        if (wp != TIMER_SLOW) {
+            bool ended = !U.eof && InterlockedCompareExchange(&U.input_ended, 0, 0);
+            Result *unposted = InterlockedCompareExchangePointer(&U.unposted_result, NULL, NULL);
+            TranslateJob *translation = InterlockedCompareExchangePointer(&unposted_translation, NULL, NULL);
+            if (ended || unposted || translation) {
+                MSG queued;
+                if (PeekMessageW(&queued, h, WM_APP_JOB, WM_APP_TRANSLATED, PM_NOREMOVE))
+                    return 0; /* honor posted work and EOF before completing a deferred result */
+                if (ended) {
+                    U.eof = true;
+                    panel_hide(false);
+                }
+                if (unposted)
+                    job_done(InterlockedExchangePointer(&U.unposted_result, NULL));
+                if (translation)
+                    translate_done(InterlockedExchangePointer(&unposted_translation, NULL));
+            }
+        }
         if (wp == TIMER_SLOW) { /* long enough to wonder: say that it is being read */
             KillTimer(h, TIMER_SLOW);
             if (U.panel && IsWindowVisible(U.panel))
@@ -1747,7 +1860,8 @@ static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 notice_show(T(OCR_WORKING), NULL, 60000);
         } else if (at_work()) {
             U.idle = GetTickCount();
-        } else if (U.eof || GetTickCount() - U.idle > HELPER_IDLE_MS) {
+        } else if (U.eof || (GetTickCount() - U.idle > HELPER_IDLE_MS &&
+                   (!U.pending || InterlockedCompareExchange(U.pending, HELPER_RETIRED, 0) == 0))) {
             PostQuitMessage(0);
         }
         return 0;
@@ -1760,17 +1874,26 @@ static DWORD WINAPI pipe_thread(void *arg)
     (void)arg;
     HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
     for (;;) {
-        Wire *w = mem_alloc(sizeof *w);
+        Wire packet;
         DWORD got = 0;
-        if (!w || !ReadFile(in, w, sizeof *w, &got, NULL) || got != sizeof *w) {
-            mem_free(w);
+        if (!ReadFile(in, &packet, sizeof packet, &got, NULL) || got != sizeof packet)
             break;
+        Wire *w = mem_alloc(sizeof *w);
+        if (!w) {
+            if (packet.map)
+                CloseHandle((HANDLE)(UINT_PTR)packet.map);
+            helper_delivered(U.pending);
+            continue;
         }
+        *w = packet;
         if (!PostMessageW(U.hub, WM_APP_JOB, 0, (LPARAM)w)) {
             job_drop(w);
-            break;
+            helper_delivered(U.pending);
         }
     }
+    if (U.pending)
+        InterlockedOr(U.pending, HELPER_RETIRED);
+    InterlockedExchange(&U.input_ended, 1);
     PostMessageW(U.hub, WM_APP_EOF, 0, 0);
     return 0;
 }
@@ -1778,30 +1901,38 @@ static DWORD WINAPI pipe_thread(void *arg)
 /* SnapRail.exe --ocr-file <picture> [--tab]: the text on standard output */
 static int ocr_file(int argc, WCHAR **argv)
 {
+    cli_attach_console();
     Img img;
     OcrOut out;
     if (argc < 3 || !image_load_bounded(argv[2], &img, SNAPRAIL_OCR_MAX_DIM, SNAPRAIL_OCR_MAX_PIXELS))
         return EXIT_USAGE;
     Str text = {0};
     bool good = ocr_run(img.px, img.w, img.w, img.h, 1.0f, &out);
-    if (good && !(argc > 3 && arg_eq(argv[3], L"--tab") && ocr_table(&out, img.px, img.w, img.w, img.h, &text)))
-        ocr_text(&out, L' ', &text);
-    img_destroy(&img);
-    if (!good)
-        return EXIT_FAIL;
-    str_add(&text, L"\r\n");
-    int n = WideCharToMultiByte(CP_UTF8, 0, text.p, text.n, NULL, 0, NULL, NULL);
-    char *u = mem_alloc((size_t)n + 1);
-    DWORD wrote;
-    if (u) {
-        WideCharToMultiByte(CP_UTF8, 0, text.p, text.n, u, n, NULL, NULL);
-        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), u, (DWORD)n, &wrote, NULL);
+    int lines = 0;
+    if (good) {
+        lines = out.n;
+        if (!(argc > 3 && arg_eq(argv[3], L"--tab") && ocr_table(&out, img.px, img.w, img.w, img.h, &text)))
+            good = ocr_text(&out, L' ', &text);
+        ocr_free(&out);
     }
-    mem_free(u);
-    int lines = out.n;
+    img_destroy(&img);
+    if (good) {
+        good = ocr_text_append(&text, L"\r\n", 2) && cli_print(text.p, false);
+    }
     str_free(&text);
-    ocr_free(&out);
-    return lines ? EXIT_OK : EXIT_NOTHING;
+    return !good ? EXIT_FAIL : lines ? EXIT_OK : EXIT_NOTHING;
+}
+
+static HANDLE lifetime_handle(const WCHAR *arg)
+{
+    DWORD value = 0;
+    for (; *arg; arg++) {
+        unsigned digit = (unsigned)(*arg - L'0');
+        if (digit > 9 || value > (UINT32_MAX - digit) / 10)
+            return NULL;
+        value = value * 10 + digit;
+    }
+    return (HANDLE)(UINT_PTR)value;
 }
 
 /* SnapRail.exe --ocr: load the module, then do what comes down the pipe */
@@ -1812,6 +1943,15 @@ int ocr_helper(int argc, WCHAR **argv)
     ocr_set_backend(config.ocr_backend);
     if (argc > 1 && arg_eq(argv[1], L"--ocr-file"))
         return ocr_file(argc, argv);
+    if (argc > 2) {
+        HANDLE lifetime = lifetime_handle(argv[2]);
+        if (!lifetime)
+            return EXIT_USAGE;
+        U.pending = MapViewOfFile(lifetime, FILE_MAP_WRITE, 0, 0, sizeof *U.pending);
+        CloseHandle(lifetime);
+        if (!U.pending)
+            return EXIT_FAIL;
+    }
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = hub_proc;
     wc.hInstance = GetModuleHandleW(NULL);

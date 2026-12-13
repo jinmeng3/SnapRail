@@ -14,6 +14,7 @@
 #define SNAP_BUDGET 150
 #define SNAP_TIMEOUT 200
 #define SNAP_DEPTH 32
+#define SNAP_POINT_DEPTH 12
 #define SNAP_NODES 512
 #define SNAP_RECTS 32
 #define SNAP_CACHE 512
@@ -71,6 +72,27 @@ static void animation_stop(void)
     if (A.timer && U.overlay)
         KillTimer(U.overlay, TIMER_SNAP_ANIMATION);
     A.timer = A.running = false;
+}
+
+static void snap_sync_window(void)
+{
+    HWND overlay = STATE(HWND, OV_HWND);
+    if (overlay == U.overlay)
+        return;
+    if (A.timer)
+        KillTimer(U.overlay, TIMER_SNAP_ANIMATION);
+    U.overlay = overlay;
+    A.timer = A.running && overlay && SetTimer(overlay, TIMER_SNAP_ANIMATION, 10, NULL);
+    if (A.running && !A.timer) {
+        A.running = false;
+        A.frame = A.target;
+    }
+    AcquireSRWLockExclusive(&W.lock);
+    W.request.notify = overlay;
+    bool ready = W.active && W.ready;
+    ReleaseSRWLockExclusive(&W.lock);
+    if (ready && overlay)
+        PostMessageW(overlay, WM_APP_SNAP_READY, 0, 0);
 }
 
 static LONG animation_edge(double from, LONG target, double eased)
@@ -201,13 +223,18 @@ static bool current_request(const Request *r)
     return current;
 }
 
+static bool window_unchanged(HWND target, RECT bounds)
+{
+    RECT current;
+    return target && IsWindowVisible(target) && !IsIconic(target) && window_bounds(target, &current) &&
+           same_rect(current, bounds);
+}
+
 static bool valid_target(const Request *r)
 {
     DWORD pid = 0;
-    RECT bounds;
-    return IsWindow(r->target) && IsWindowVisible(r->target) && !IsIconic(r->target) &&
-           GetWindowThreadProcessId(r->target, &pid) && pid == r->pid && window_bounds(r->target, &bounds) &&
-           same_rect(bounds, r->bounds);
+    return r->target && GetWindowThreadProcessId(r->target, &pid) && pid == r->pid &&
+           window_unchanged(r->target, r->bounds);
 }
 
 typedef struct {
@@ -244,6 +271,59 @@ static bool component_type(CONTROLTYPEID type)
 {
     return type != UIA_TextControlTypeId && type != UIA_ToolTipControlTypeId &&
            type != UIA_SeparatorControlTypeId;
+}
+
+/* An element at the pointer is useful even if the provider's tree is very large.
+ * Verify its window before using it, since the overlay can win the hit test. */
+static void search_point(Search *s)
+{
+    const Provider *p = s->provider;
+    IUIAutomationElement *element = NULL;
+    HRESULT hr = IUIAutomation2_ElementFromPointBuildCache(p->automation, s->request->point, p->cache, &element);
+    if (FAILED(hr) || !element) {
+        if (element)
+            IUIAutomationElement_Release(element);
+        return;
+    }
+    IUIAutomationTreeWalker *walker = NULL;
+    RECT candidates[SNAP_POINT_DEPTH];
+    int count = 0;
+    for (int depth = 0; depth < SNAP_POINT_DEPTH && current_request(s->request); ++depth) {
+        UIA_HWND handle = NULL;
+        if (FAILED(IUIAutomationElement_get_CachedNativeWindowHandle(element, &handle)))
+            handle = NULL;
+        if (handle && GetAncestor((HWND)handle, GA_ROOT) != s->request->target)
+            break;
+        RECT bounds = {0};
+        BOOL offscreen = FALSE, control = FALSE;
+        CONTROLTYPEID type = 0;
+        if (SUCCEEDED(IUIAutomationElement_get_CachedBoundingRectangle(element, &bounds)) &&
+            has_point(bounds, s->request->point) &&
+            SUCCEEDED(IUIAutomationElement_get_CachedIsOffscreen(element, &offscreen)) && !offscreen &&
+            SUCCEEDED(IUIAutomationElement_get_CachedIsControlElement(element, &control)) && control &&
+            SUCCEEDED(IUIAutomationElement_get_CachedControlType(element, &type)) && component_type(type))
+            candidates[count++] = bounds;
+        if (handle) {
+            for (int i = 0; i < count; ++i)
+                search_cache(s, candidates[i]);
+            break;
+        }
+        if (depth + 1 == SNAP_POINT_DEPTH || !search_more(s))
+            break;
+        if (!walker && (FAILED(IUIAutomation2_get_ControlViewWalker(p->automation, &walker)) || !walker))
+            break;
+        IUIAutomationElement *parent = NULL;
+        if (FAILED(IUIAutomationTreeWalker_GetParentElementBuildCache(walker, element, p->cache, &parent)) || !parent) {
+            if (parent)
+                IUIAutomationElement_Release(parent);
+            break;
+        }
+        IUIAutomationElement_Release(element);
+        element = parent;
+    }
+    IUIAutomationElement_Release(element);
+    if (walker)
+        IUIAutomationTreeWalker_Release(walker);
 }
 
 /* Walk raw structural nodes, collect control-view components. Each direct-child
@@ -298,7 +378,7 @@ static bool provider_open(Provider *p, HMODULE *module)
     typedef HRESULT(WINAPI *Create)(REFCLSID, IUnknown *, DWORD, REFIID, void **);
     static const CLSID cls = {0xe22ad333, 0xb25f, 0x460c, {0x83,0xd0,0x05,0x81,0x10,0x73,0x95,0xc9}};
     static const IID iid = {0x34723aff, 0x0c9d, 0x49d0, {0x98,0x96,0x7a,0xb5,0x2d,0xf8,0xcd,0x8a}};
-    *module = LoadLibraryW(L"ole32.dll");
+    *module = LoadLibraryExW(L"ole32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     Init init = *module ? (Init)(void *)GetProcAddress(*module, "CoInitializeEx") : NULL;
     Create create = *module ? (Create)(void *)GetProcAddress(*module, "CoCreateInstance") : NULL;
     if (!init || !create || FAILED(init(NULL, COINIT_MULTITHREADED)))
@@ -312,7 +392,7 @@ static bool provider_open(Provider *p, HMODULE *module)
         FAILED(IUIAutomation2_CreateTrueCondition(p->automation, &p->all)))
         return false;
     PROPERTYID properties[] = {UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
-                               UIA_IsControlElementPropertyId, UIA_IsOffscreenPropertyId};
+                               UIA_IsControlElementPropertyId, UIA_IsOffscreenPropertyId, UIA_NativeWindowHandlePropertyId};
     for (int i = 0; i < COUNTOF(properties); ++i)
         if (FAILED(IUIAutomationCacheRequest_AddProperty(p->cache, properties[i])))
             return false;
@@ -367,7 +447,9 @@ static DWORD WINAPI snap_worker(void *unused)
             search.request = &request;
             search.provider = &provider;
             search.start = last_start;
-            if (valid_target(&request)) {
+            if (valid_target(&request))
+                search_point(&search);
+            if (search_more(&search) && valid_target(&request)) {
                 IUIAutomationElement *root = NULL;
                 HRESULT root_hr = IUIAutomation2_ElementFromHandle(provider.automation, request.target, &root);
                 SNAP_TRACE("root hr=%lx elapsed=%llu\n", (unsigned long)root_hr,
@@ -380,6 +462,7 @@ static DWORD WINAPI snap_worker(void *unused)
             bool valid = valid_target(&request);
             AcquireSRWLockExclusive(&W.lock);
             bool publish = valid && W.active && W.version == request.version;
+            HWND notify = publish ? W.request.notify : NULL;
             if (publish) {
                 W.nresult = search.n;
                 memcpy(W.result, search.rects, search.n * sizeof(RECT));
@@ -387,8 +470,8 @@ static DWORD WINAPI snap_worker(void *unused)
                 W.ready = true;
             }
             ReleaseSRWLockExclusive(&W.lock);
-            if (publish)
-                PostMessageW(request.notify, WM_APP_SNAP_READY, 0, 0);
+            if (notify)
+                PostMessageW(notify, WM_APP_SNAP_READY, 0, 0);
         }
     }
 }
@@ -470,6 +553,7 @@ static RECT screen_rect(RECT r, int vx, int vy)
 
 void snap_visual(RECT *out)
 {
+    snap_sync_window();
     RECT target = STATE(RECT, OV_HL);
     double now = now_ms();
     if (!A.initialized || !A.enabled || STATE(bool, OV_LDOWN) || STATE(int, OV_PHASE) != PH_SELECT) {
@@ -518,10 +602,22 @@ void snap_remember(void)
     U.manual = true;
 }
 
+static bool map_points(HWND from, HWND to, POINT *points, UINT count)
+{
+    SetLastError(ERROR_SUCCESS);
+    return MapWindowPoints(from, to, points, count) || GetLastError() == ERROR_SUCCESS;
+}
+
+static bool client_bounds(HWND window, RECT *bounds)
+{
+    return GetClientRect(window, bounds) && map_points(window, NULL, (POINT *)bounds, 2);
+}
+
 void snap_update(void)
 {
     if (STATE(int, OV_PHASE) != PH_SELECT || STATE(bool, OV_LDOWN))
         return;
+    snap_sync_window();
     Shot *shot = (Shot *)(O + OV_SHOT);
     POINT point = STATE(POINT, OV_CUR);
     point.x += shot->vx;
@@ -542,7 +638,8 @@ void snap_update(void)
             break;
         }
     }
-    bool changed_target = target != U.target || !same_rect(window, U.bounds);
+    HWND live = window_unchanged(target, window) ? target : NULL;
+    bool changed_target = live != U.target || !same_rect(window, U.bounds);
     if (changed_target) {
         U.ncached = 0;
         U.next_cache = 0;
@@ -550,9 +647,9 @@ void snap_update(void)
     if (changed_target || (U.have_leaf && !has_point(U.leaf, point))) {
         U.manual = U.have_leaf = false;
     }
-    U.target = target;
+    U.target = live;
     U.bounds = window;
-    snap_request(target, &window, point);
+    snap_request(live, &window, point);
     int received = snap_take(U.incoming, SNAP_CACHE);
     if (received >= 0) cache_merge(U.incoming, received);
 
@@ -561,22 +658,26 @@ void snap_update(void)
     RECT clip = target ? intersect(desktop, window) : desktop;
     for (int i = 0; i < U.ncached; ++i)
         add_rect(input, &n, SNAP_INPUTS, U.cached[i], clip, point);
-    HWND child = target;
-    for (int depth = 0; child && depth < 12; ++depth) {
-        POINT local = point;
-        if (!ScreenToClient(child, &local)) break;
-        HWND next = ChildWindowFromPointEx(child, local, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
-        if (!next || next == child) break;
-        RECT r;
-        if (!GetWindowRect(next, &r)) break;
-        add_rect(input, &n, SNAP_INPUTS, r, clip, point);
-        child = next;
-    }
-    if (target && GetClientRect(target, &client)) {
-        POINT origin = {0};
-        if (ClientToScreen(target, &origin))
-            client = screen_rect(client, origin.x, origin.y);
-        else client = (RECT){0};
+    if (live && client_bounds(live, &client)) {
+        client = intersect(client, clip);
+        RECT child_clip = client;
+        HWND child = live;
+        for (int depth = 0; depth < 12 && has_point(child_clip, point); ++depth) {
+            POINT local = point;
+            if (!map_points(NULL, child, &local, 1))
+                break;
+            HWND next = ChildWindowFromPointEx(child, local, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
+            RECT bounds, viewport;
+            if (!next || next == child || !GetWindowRect(next, &bounds))
+                break;
+            add_rect(input, &n, SNAP_INPUTS, bounds, child_clip, point);
+            if (!client_bounds(next, &viewport))
+                break;
+            child_clip = intersect(intersect(child_clip, bounds), viewport);
+            child = next;
+        }
+    } else {
+        client = (RECT){0};
     }
     RECT chain[MAX_CHAIN];
     int count = merge_rects(chain, input, n, clip, point, client, window, monitor, MAX_CHAIN);

@@ -125,11 +125,12 @@ windres --input-format=rc -O coff -I res -DSNAPRAIL_CLI -o %OBJ%\cli.res res/Sna
 gcc %CF% -I%OBJ% -Wl,--subsystem,windows -o build\SnapRail.exe src\start.S src\app\main.c src\overlay\ov_base.S src\overlay\ov_edit.S ^
  src\overlay\ov_paint.S src\overlay\ov_show.S src\overlay\ov_input.S src\overlay\present.S src\overlay\shot.S src\overlay\draw.S src\app\pin.c src\overlay\image.S ^
  src\scroll\scroll_thumb.S src\scroll\scroll_hash.S ^
- src\app\config.c src\app\settings.c src\app\update.c src\app\uninstall.c src\app\util.c src\app\ipc.c src\app\lang.c src\app\crt.c ^
+ src\app\config.c src\app\settings.c src\app\cli.c src\app\update.c src\app\uninstall.c src\app\util.c src\app\ipc.c src\app\lang.c src\app\crt.c ^
+ src\process.c src\ini.c src\ripple.c src\rec.c src\rec_av.c src\hdr.c src\wgc.c src\image_edit.c src\image_file.c src\ov_style.c src\ov_rot.c ^
  src\ocr\ocr.c src\ocr\ocr_ui.c src\ocr\ocr_table.c src\ocr\ocr_get.c src\translate\translate.c src\formula\formula.c src\formula\formula_get.c src\formula\formula_ui.c src\formula\formula_preview.c src\scroll\scroll.c src\overlay\snap.c %OBJ%\SnapRail.res ^
 %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lgdiplus -ldwmapi -limm32 -luuid -lole32 -lshell32 -lshlwapi -lgcc || exit /b 1
 gcc %CF% -DCONSOLE -Wl,--subsystem,console -o build\SnapRail.com src\start.S src\app\cli.c src\app\update.c src\app\util.c ^
- src\app\ipc.c src\app\lang.c src\app\crt.c %OBJ%\cli.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -luuid -lgcc || exit /b 1
+ src\app\ipc.c src\app\lang.c src\app\crt.c src\ini.c %OBJ%\cli.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -luuid -lgcc || exit /b 1
 
 rem A setup.rc left in build\obj by an older build would shadow res\setup.rc for windres.
 if exist %OBJ%\setup.rc del /q %OBJ%\setup.rc
@@ -137,7 +138,7 @@ rem Staged inputs come first: the installer resource and every package read buil
 rem build\stage\translation is filled by hand; build\ocr and build\formula are moved here.
 if not exist "%STAGE%\translation" mkdir "%STAGE%\translation" || exit /b 1
 if not exist "%STAGE%\translation\opus-mt-en-zh-q8_0.gguf" if exist assets\opus-mt-en-zh-q8_0.gguf copy /y assets\opus-mt-en-zh-q8_0.gguf "%STAGE%\translation\" >nul || exit /b 1
-if exist "build\translation\opus-mt-en-zh-q8_0.gguf" move /y "build\translation\opus-mt-en-zh-q8_0.gguf "%STAGE%\translation\" >nul || exit /b 1
+if exist "build\translation\opus-mt-en-zh-q8_0.gguf" move /y "build\translation\opus-mt-en-zh-q8_0.gguf" "%STAGE%\translation\" >nul || exit /b 1
 if exist "build\translation" rmdir "build\translation" 2>nul
 if exist "build\ocr\PP-OCRv6_tiny_rec-f16.gguf" (
  if not exist "%STAGE%\ocr" mkdir "%STAGE%\ocr" || exit /b 1
@@ -157,7 +158,7 @@ set "SETUP_MODEL_FLAGS="
 if not exist "%STAGE%\translation\opus-mt-en-zh-q8_0.gguf" set "SETUP_MODEL_FLAGS=-DSETUP_NO_TRANSLATION_MODEL"
 windres --input-format=rc -O coff -I res -I build -I "%STAGE%\translation" %SETUP_MODEL_FLAGS% -o %OBJ%\setup.res res\setup.rc || exit /b 1
 gcc %CF% -DSETUP %SETUP_MODEL_FLAGS% -Wl,--subsystem,windows -o build\SnapRail_setup_local_amd64.exe src\start.S src\app\setup.c ^
- src\app\util.c src\app\lang.c src\app\crt.c %OBJ%\setup.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -ladvapi32 -luuid -lgcc ^
+ src\app\util.c src\app\lang.c src\app\crt.c src\ini.c %OBJ%\setup.res %APP_LDFLAGS% -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -ladvapi32 -luuid -lgcc ^
  || exit /b 1
 
 rem Keep build\ to products: intermediates are moved out of the way once every product

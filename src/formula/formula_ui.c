@@ -6,6 +6,7 @@
 #include "overlay.h"
 #include "image.h"
 #include "lang.h"
+#include "ov_rot.h"
 #include "ov_layout.inc"
 #include "shot.h"
 
@@ -55,6 +56,7 @@ typedef struct {
     int backend;
     bool wrote, response, too_long;
     uint64_t session;
+    uint32_t rotation;
     char text[FORMULA_OUTPUT_CAP];
 } FormulaJob;
 typedef struct { HANDLE process, input, output; } FormulaHost;
@@ -64,14 +66,18 @@ static FormulaJob *current_job; /* UI thread only; also guards nested toolbar co
 static WCHAR *last_formula;
 static RECT last_formula_sel;
 static uint64_t last_formula_session;
+static uint32_t last_formula_rotation;
 bool formula_scan(void);
+
+static bool selection_matches(const RECT *r, uint64_t session, uint32_t rotation)
+{
+    return ov_active() && OI32(OV_PHASE) == PH_EDIT && OI32(OV_DRAG) == DR_NONE &&
+           ov_session_id() == session && ov_rot_ver() == rotation && rect_eq(r, ORC(OV_SEL));
+}
 
 static bool formula_current(void)
 {
-    if (!ov_active() || OI32(OV_PHASE) != PH_EDIT) return false;
-    RECT selection = *ORC(OV_SEL);
-    return last_formula && last_formula_session == ov_session_id() &&
-           !memcmp(&last_formula_sel, &selection, sizeof selection);
+    return last_formula && selection_matches(&last_formula_sel, last_formula_session, last_formula_rotation);
 }
 
 static void formula_host_close(bool terminate)
@@ -226,7 +232,9 @@ bool formula_scan(void)
     HWND owner = *(HWND *)(O + OV_HWND);
     const Shot *shot = (const Shot *)(O + OV_SHOT);
     RECT r = *ORC(OV_SEL);
-    int w = r.right - r.left, h = r.bottom - r.top;
+    bool rotated = ov_rot_active();
+    int w = rotated ? ov_rot_out_w() : r.right - r.left;
+    int h = rotated ? ov_rot_out_h() : r.bottom - r.top;
     if (w <= 0 || h <= 0 || (unsigned)w > FORMULA_MAX_DIM || (unsigned)h > FORMULA_MAX_DIM ||
         (uint64_t)w * h > FORMULA_MAX_PIXELS) {
         formula_notice(owner, T(F_ERROR), MB_ICONERROR);
@@ -236,6 +244,7 @@ bool formula_scan(void)
     if (!j) { formula_notice(owner, T(F_ERROR), MB_ICONERROR); return false; }
     current_job = j;
     j->session = ov_session_id();
+    j->rotation = ov_rot_ver();
     j->w = w;
     j->h = h;
     Config config;
@@ -246,7 +255,12 @@ bool formula_scan(void)
     bool failed = true;
     bool copied = false;
     if (!j->pixels) goto cleanup;
-    shot_copy(shot, r, j->pixels, w);
+    if (rotated) {
+        if (!ov_rot_copy_shot(shot, j->pixels, w, h)) goto cleanup;
+    } else {
+        if (shot->gaps && !shot_region_ready(shot, r)) goto cleanup;
+        shot_copy(shot, r, j->pixels, w);
+    }
 
     WCHAR exe[MAX_PATH * 2];
     DWORD n = GetModuleFileNameW(NULL, exe, COUNTOF(exe));
@@ -260,11 +274,10 @@ bool formula_scan(void)
         formula_wait(owner, j->worker);
         CloseHandle(j->worker);
         j->worker = NULL;
-        if (j->response || j->too_long || attempt || !ov_active() || ov_session_id() != j->session ||
-            !rect_eq(&r, ORC(OV_SEL)))
+        if (j->response || j->too_long || attempt || !selection_matches(&r, j->session, j->rotation))
             break;
     }
-    if (!ov_active() || ov_session_id() != j->session || !rect_eq(&r, ORC(OV_SEL))) {
+    if (!selection_matches(&r, j->session, j->rotation)) {
         failed = false;
         goto cleanup;
     }
@@ -287,6 +300,7 @@ bool formula_scan(void)
             last_formula = text;
             last_formula_sel = r;
             last_formula_session = j->session;
+            last_formula_rotation = j->rotation;
             text = NULL;
             failed = false;
         }
@@ -294,7 +308,7 @@ bool formula_scan(void)
     mem_free(text);
 
 cleanup:
-    if (!ov_active() || ov_session_id() != j->session || !rect_eq(&r, ORC(OV_SEL))) failed = false;
+    if (!selection_matches(&r, j->session, j->rotation)) failed = false;
     if (j->pixels) VirtualFree(j->pixels, 0, MEM_RELEASE);
     if (j->worker) CloseHandle(j->worker);
     mem_free(j);

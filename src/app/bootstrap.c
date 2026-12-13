@@ -119,9 +119,8 @@ static bool run_full_setup(const WCHAR *exe, DWORD *exit_code)
     cmd[exe_chars + 1] = L'"';
     cmd[exe_chars + 2] = L' ';
     memcpy(cmd + exe_chars + 3, args, (args_chars + 1) * sizeof *cmd);
-    STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi = {0};
-    bool ok = CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    bool ok = update_launch_command(exe, cmd, &pi);
     mem_free(cmd);
     if (!ok)
         return false;

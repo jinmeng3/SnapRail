@@ -11,6 +11,7 @@
 #ifndef SETUP_FULL_FILE
 #define SETUP_FULL_FILE L"SnapRail_setup_full_amd64.exe"
 #endif
+#define UPDATE_TAG_CAP 32
 
 typedef enum {
     UPD_ERROR,  /* no network, GitHub unreachable, ... */
@@ -21,7 +22,7 @@ typedef enum {
 
 typedef struct {
     UpdState state;
-    WCHAR tag[32]; /* e.g. "v1.0.1" */
+    WCHAR tag[UPDATE_TAG_CAP]; /* e.g. "v1.0.1" */
 } UpdateResult;
 typedef enum {
     UPDATE_DOWNLOAD_FAILED,
@@ -50,8 +51,10 @@ bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWOR
 /* Installed copies have the program's Start menu shortcut; portable copies may also
  * contain SnapRail.com, so the shortcut target distinguishes them. */
 bool update_installed_copy(void);
-/* Build the downloaded setup command for an installed or portable directory update. */
-void update_setup_cmd(Str *cmd, const WCHAR *setup, bool portable, bool patch);
+/* Start the downloaded setup in installed or portable update mode. */
+bool update_launch(const WCHAR *setup, bool portable, bool patch, PROCESS_INFORMATION *process);
+/* Start a downloaded installer with an explicit command line. */
+bool update_launch_command(const WCHAR *setup, WCHAR *cmd, PROCESS_INFORMATION *process);
 
 /* `SnapRail.exe --update-check`: if a newer release exists, tell the background process. */
 #ifndef SETUP

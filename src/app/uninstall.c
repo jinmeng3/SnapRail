@@ -8,7 +8,6 @@
 #include "settings.h"
 #include "formula.h"
 #include <shlobj.h>
-#include "uninstall_cleanup.h"
 
 typedef HRESULT(WINAPI *SHGetFolderPathProc)(HWND, int, HANDLE, DWORD, LPWSTR);
 
@@ -82,18 +81,17 @@ static bool delete_tick_backups(const WCHAR *dir, const WCHAR *relative)
     return ok;
 }
 
-static bool delete_installer_file(const WCHAR *dir, const WCHAR *relative)
+static bool delete_backups(const WCHAR *dir, const WCHAR *relative)
 {
+    static const WCHAR *const suffixes[] = {L".new", L".old", L".rollback"};
     WCHAR suffixed[MAX_PATH];
-    size_t n = wcslen(relative);
-    bool ok = delete_file(dir, relative);
-    if (n + 4 >= MAX_PATH) return false;
-    lstrcpyW(suffixed, relative);
-    lstrcatW(suffixed, L".new");
-    if (!delete_file(dir, suffixed)) ok = false;
-    lstrcpyW(suffixed, relative);
-    lstrcatW(suffixed, L".old");
-    if (!delete_file(dir, suffixed)) ok = false;
+    int n = lstrlenW(relative);
+    bool ok = true;
+    for (int i = 0; i < COUNTOF(suffixes); i++) {
+        if (n + lstrlenW(suffixes[i]) >= MAX_PATH) return false;
+        wsprintfW(suffixed, L"%s%s", relative, suffixes[i]);
+        if (!delete_file(dir, suffixed)) ok = false;
+    }
     if (!delete_tick_backups(dir, relative)) ok = false;
     return ok;
 }
@@ -218,11 +216,12 @@ static bool remove_installed_files(const WCHAR *dir)
                                   L"ocr\\cpu-avx2", L"ocr", L"formula\\cpu-avx2", L"formula",
                                   L"shared-runtime\\cpu-generic", L"shared-runtime\\cpu-avx2",
                                   L"shared-runtime\\vulkan", L"shared-runtime"};
-    bool ok = delete_file(dir, L"SnapRail.exe.new");
-    if (!delete_file(dir, L"SnapRail.exe.old")) ok = false;
-    if (!delete_tick_backups(dir, L"SnapRail.exe")) ok = false;
-    for (int i = 0; i < COUNTOF(installed_files); i++)
-        if (!delete_installer_file(dir, installed_files[i])) ok = false;
+    bool ok = delete_file(dir, SETUP_TXN L".new");
+    if (!delete_backups(dir, L"SnapRail.exe")) ok = false;
+    for (int i = 0; i < COUNTOF(installed_files); i++) {
+        if (!delete_file(dir, installed_files[i])) ok = false;
+        if (!delete_backups(dir, installed_files[i])) ok = false;
+    }
     if (!delete_file(dir, L"SnapRail.ini")) ok = false;
     WCHAR path[MAX_PATH];
     for (int i = 0; i < COUNTOF(dirs); i++)
@@ -247,22 +246,9 @@ int uninstall_cleanup(const WCHAR *pid_arg, bool silent)
             return EXIT_FAIL;
         pid = pid * 10 + (*c - L'0');
     }
-    if (!pid) return EXIT_FAIL;
+    if (!pid || pid == GetCurrentProcessId()) return EXIT_FAIL;
 
-    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
-    if (process) {
-        DWORD result = WaitForSingleObject(process, INFINITE);
-        CloseHandle(process);
-        if (result != WAIT_OBJECT_0) {
-            report_result(silent, false);
-            return EXIT_FAIL;
-        }
-    } else if (GetLastError() != ERROR_INVALID_PARAMETER) {
-        report_result(silent, false);
-        return EXIT_FAIL;
-    }
-
-    WCHAR exe[MAX_PATH], dir[MAX_PATH];
+    WCHAR exe[MAX_PATH], dir[MAX_PATH], journal[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
     if (!n || n >= MAX_PATH) {
         report_result(silent, false);
@@ -276,7 +262,24 @@ int uninstall_cleanup(const WCHAR *pid_arg, bool silent)
     }
     *sl = 0;
 
-    if (!close_apps(exe)) return EXIT_FAIL;
+    HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (process) {
+        WCHAR image[MAX_PATH];
+        DWORD len = COUNTOF(image);
+        bool exited = WaitForSingleObject(process, 0) == WAIT_OBJECT_0 ||
+                      (QueryFullProcessImageNameW(process, 0, image, &len) &&
+                       CompareStringOrdinal(exe, -1, image, -1, TRUE) == CSTR_EQUAL &&
+                       WaitForSingleObject(process, 30000) == WAIT_OBJECT_0);
+        CloseHandle(process);
+        if (!exited) return EXIT_FAIL;
+    } else if (GetLastError() != ERROR_INVALID_PARAMETER) {
+        return EXIT_FAIL;
+    }
+
+    /* Leave the recovery journal and its images intact until setup can roll back. */
+    if (!join(journal, dir, SETUP_TXN) || GetFileAttributesW(journal) != INVALID_FILE_ATTRIBUTES ||
+        GetLastError() != ERROR_FILE_NOT_FOUND || !close_apps(exe))
+        return EXIT_FAIL;
     bool ok = remove_modules();
     if (!remove_installed_files(dir)) ok = false;
     if (ok && !remove_shortcuts(exe)) ok = false;
@@ -314,7 +317,7 @@ int uninstall_main(bool silent)
     }
     WCHAR cmd[] = L"powershell.exe -NoProfile -NonInteractive -Command \""
                   L"$exe = $env:SNAPRAIL_UNINSTALL_EXE; $ok = $false; "
-                  L"$mutex = [Threading.Mutex]::new($false, 'Local\\SnapRailSetup'); $locked = $false; try { "
+                  L"$mutex = [Threading.Mutex]::new($false, '" INSTALL_MUTEX L"'); $locked = $false; try { "
                   L"try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }; "
                   L"if ($locked) { $p = Start-Process -FilePath $exe -ArgumentList $env:SNAPRAIL_UNINSTALL_ARGS "
                   L"-PassThru -Wait -ErrorAction Stop; if ($p.ExitCode -eq 0) { "

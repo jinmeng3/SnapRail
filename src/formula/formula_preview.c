@@ -1,6 +1,7 @@
 /* Native formula editor. The renderer and its global font state live until exit. */
 #include "common.h"
 #include "overlay.h"
+#include "ov_layout.inc"
 #include "formula.h"
 #include "image.h"
 #include "resource.h"
@@ -434,7 +435,7 @@ static LRESULT CALLBACK preview_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
     case WM_CLOSE:
         DestroyWindow(h);
-        if (ov_active()) ov_leave();
+        if (ov_active()) ov_leave(LEAVE_CLOSE);
         return 0;
     case WM_DESTROY:
         KillTimer(h, PREVIEW_TIMER);

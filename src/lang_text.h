@@ -247,6 +247,11 @@ X(NOT_RUNNING,
   "SnapRail 没有在运行\n", "SnapRail 沒有在執行\n", "SnapRail is not running\n",
   "SnapRail は起動していません\n", "SnapRail가 실행 중이 아닙니다\n", "SnapRail n'est pas lancé\n",
   "SnapRail läuft nicht\n", "SnapRail no está en ejecución\n")
+X(GONE,
+  "SnapRail 在截图结束前退出了\n", "SnapRail 在截圖結束前結束了\n", "SnapRail quit before the capture ended\n",
+  "キャプチャの終了前に SnapRail が終了しました\n", "캡처가 끝나기 전에 SnapRail가 종료되었습니다\n",
+  "SnapRail s'est fermé avant la fin de la capture\n", "SnapRail wurde vor dem Ende der Aufnahme beendet\n",
+  "SnapRail se cerró antes de terminar la captura\n")
 X(NO_CONNECT,
   "无法连接 SnapRail 后台进程\n", "無法連線到 SnapRail 背景處理程序\n",
   "Cannot reach the SnapRail background process\n", "SnapRail のバックグラウンドプロセスに接続できません\n",
@@ -330,9 +335,76 @@ X(UNINST_TITLE,
 
 #else
 
-/* the font of every window and of the text drawn on screenshots and pins */
 X(FONT, "Microsoft YaHei UI", "Microsoft JhengHei UI", "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Segoe UI",
   "Segoe UI", "Segoe UI")
+
+/* The GUI executable also exposes the CLI and shares its replies. */
+X(CANNOT_START,
+  "无法启动 SnapRail.exe\n", "無法啟動 SnapRail.exe\n", "Cannot start SnapRail.exe\n",
+  "SnapRail.exe を起動できません\n", "SnapRail.exe를 시작할 수 없습니다\n", "Impossible de lancer SnapRail.exe\n",
+  "SnapRail.exe lässt sich nicht starten\n", "No se puede iniciar SnapRail.exe\n")
+X(START_FAILED,
+  "SnapRail.exe 没有正常启动\n", "SnapRail.exe 沒有正常啟動\n", "SnapRail.exe did not start properly\n",
+  "SnapRail.exe が正常に起動しませんでした\n", "SnapRail.exe가 제대로 시작되지 않았습니다\n",
+  "SnapRail.exe n'a pas démarré correctement\n", "SnapRail.exe ist nicht richtig gestartet\n",
+  "SnapRail.exe no se inició correctamente\n")
+X(UPD_USAGE,
+  "用法：SnapRail update [--install] [--json]\n", "用法：SnapRail update [--install] [--json]\n",
+  "Usage: SnapRail update [--install] [--json]\n", "使い方：SnapRail update [--install] [--json]\n",
+  "사용법: SnapRail update [--install] [--json]\n", "Usage : SnapRail update [--install] [--json]\n",
+  "Aufruf: SnapRail update [--install] [--json]\n", "Uso: SnapRail update [--install] [--json]\n")
+X(DOWNLOADING,
+  "正在下载新版本...\n", "正在下載新版本...\n", "Downloading the new version...\n", "新バージョンをダウンロード中...\n",
+  "새 버전 다운로드 중...\n", "Téléchargement de la nouvelle version...\n", "Neue Version wird heruntergeladen...\n",
+  "Descargando la nueva versión...\n")
+X(UPDATED,
+  "已更新到 %s\n", "已更新到 %s\n", "Updated to %s\n", "%s に更新しました\n", "업데이트 완료: %s\n",
+  "Mis à jour vers %s\n", "Auf %s aktualisiert\n", "Actualizado a %s\n")
+X(NET_FAILED,
+  "检查失败，请检查网络\n", "檢查失敗，請確認網路\n", "Check failed. Is the network up?\n", "確認に失敗しました。ネットワークを確認してください\n",
+  "확인 실패. 네트워크를 확인하세요\n", "Échec de la recherche. Vérifiez le réseau\n",
+  "Suche fehlgeschlagen. Netzwerk prüfen\n", "Error al buscar. Revisa la conexión\n")
+X(UPD_FAILED,
+  "更新失败，请稍后再试\n", "更新失敗，請稍後再試\n", "Update failed. Try again later\n", "更新に失敗しました。後でもう一度お試しください\n",
+  "업데이트 실패. 나중에 다시 시도하세요\n", "Échec de la mise à jour. Réessayez plus tard\n",
+  "Update fehlgeschlagen. Später erneut versuchen\n", "Error al actualizar. Inténtalo más tarde\n")
+X(PORTABLE_NEWER,
+  "有新版本 %s（现在是 %s）。运行 SnapRail update --install 可在本地更新：%s\n",
+  "有新版本 %s（目前是 %s）。运行 SnapRail update --install 可在本地更新：%s\n",
+  "New version %s (this is %s). Run SnapRail update --install to update locally: %s\n",
+  "新バージョン %s があります（現在は %s）。SnapRail update --install でローカル更新できます：%s\n",
+  "새 버전 %s (현재 %s). SnapRail update --install로 로컬 업데이트: %s\n",
+  "Nouvelle version %s (actuelle : %s). Exécutez SnapRail update --install pour mettre à jour localement : %s\n",
+  "Neue Version %s (installiert: %s). Mit SnapRail update --install lokal aktualisieren: %s\n",
+  "Nueva versión %s (actual: %s). Ejecuta SnapRail update --install para actualizar localmente: %s\n")
+X(NEWER,
+  "有新版本 %s（现在是 %s），运行 SnapRail update --install 安装\n",
+  "有新版本 %s（現在是 %s），執行 SnapRail update --install 安裝\n",
+  "New version %s (this is %s). Run SnapRail update --install to install it\n",
+  "新バージョン %s があります（現在は %s）。SnapRail update --install でインストールできます\n",
+  "새 버전 %s (현재 %s). SnapRail update --install로 설치하세요\n",
+  "Nouvelle version %s (actuelle : %s). Lancez SnapRail update --install pour l'installer\n",
+  "Neue Version %s (installiert: %s). Mit SnapRail update --install installieren\n",
+  "Nueva versión %s (actual: %s). Ejecuta SnapRail update --install para instalarla\n")
+X(NO_RELEASE,
+  "还没有发布的版本\n", "還沒有發布的版本\n", "No release yet\n", "まだリリースがありません\n",
+  "아직 공개된 버전이 없습니다\n", "Aucune version publiée\n", "Noch keine Version veröffentlicht\n", "Aún no hay versiones\n")
+X(LATEST,
+  "已是最新版本 %s\n", "已是最新版本 %s\n", "%s is the latest version\n", "%s は最新バージョンです\n",
+  "최신 버전입니다 (%s)\n", "%s est la dernière version\n", "%s ist die neueste Version\n", "%s es la última versión\n")
+X(NOT_RUNNING,
+  "SnapRail 没有在运行\n", "SnapRail 沒有在執行\n", "SnapRail is not running\n", "SnapRail は起動していません\n",
+  "SnapRail가 실행 중이 아닙니다\n", "SnapRail n'est pas lancé\n", "SnapRail läuft nicht\n", "SnapRail no está en ejecución\n")
+X(GONE,
+  "SnapRail 在截图结束前退出了\n", "SnapRail 在截圖結束前結束了\n", "SnapRail quit before the capture ended\n",
+  "キャプチャの終了前に SnapRail が終了しました\n", "캡처가 끝나기 전에 SnapRail가 종료되었습니다\n",
+  "SnapRail s'est fermé avant la fin de la capture\n", "SnapRail wurde vor dem Ende der Aufnahme beendet\n",
+  "SnapRail se cerró antes de terminar la captura\n")
+X(NO_CONNECT,
+  "无法连接 SnapRail 后台进程\n", "無法連線到 SnapRail 背景處理程序\n",
+  "Cannot reach the SnapRail background process\n", "SnapRail のバックグラウンドプロセスに接続できません\n",
+  "SnapRail 백그라운드 프로세스에 연결할 수 없습니다\n", "Impossible de joindre le processus d'arrière-plan de SnapRail\n",
+  "Der Hintergrundprozess von SnapRail ist nicht erreichbar\n", "No se puede conectar con el proceso en segundo plano de SnapRail\n")
 
 /* ---- replies to commands (main.c) ---- */
 X(ERR_MISSING_VALUE,
@@ -360,6 +432,9 @@ X(ERR_GDI_DXGI,
 X(ST_HK_CAPTURE,
   "截图热键", "截圖快速鍵", "Capture key", "キャプチャキー", "캡처 단축키", "Touche capture", "Aufnahmetaste",
   "Atajo capturar")
+X(ST_HK_COPY,
+  "截屏复制热键", "截圖複製快速鍵", "Capture & copy", "撮影とコピー", "캡처 및 복사", "Capturer/copier", "Aufn. & kopieren",
+  "Capturar/copiar")
 X(ST_HK_QUICK,
   "快速截屏热键", "快速截圖快速鍵", "Quick capture", "クイック撮影", "빠른 캡처", "Capture rapide", "Schnellaufnahme",
   "Captura rápida")
@@ -372,6 +447,12 @@ X(ST_HK_TOGGLE,
 X(ST_HK_OCR, "识别文字热键", "辨識文字快速鍵", "Read text key", "文字認識キー", "인식 단축키", "Touche texte", "Texttaste", "Atajo texto")
 X(ST_HK_OCRCOPY, "复制文字热键", "複製文字快速鍵", "Copy text key", "文字コピーキー", "복사 단축키", "Touche copie", "Kopiertaste",
   "Atajo copiar")
+X(ST_HK_PICK,
+  "取色器热键", "取色器快速鍵", "Picker key", "カラーピッカーキー", "색상 추출 단축키", "Touche pipette",
+  "Farbwähler-Taste", "Atajo cuentagotas")
+X(ST_HK_RECORD,
+  "录屏热键", "螢幕錄影快速鍵", "Recording key", "録画キー", "녹화 단축키", "Touche enregistrement",
+  "Bildschirmaufnahme-Taste", "Atajo grabar")
 X(ST_RUNNING,
   "SnapRail %s 正在后台运行（PID %lu）\n", "SnapRail %s 正在背景執行（PID %lu）\n",
   "SnapRail %s is running (PID %lu)\n", "SnapRail %s 実行中（PID %lu）\n", "SnapRail %s 실행 중 (PID %lu)\n",
@@ -456,6 +537,10 @@ X(PIN_FAILED,
 X(CAPTURING,
   "正在截图中\n", "正在截圖\n", "A capture is in progress\n", "キャプチャ中です\n", "캡처 중입니다\n",
   "Capture en cours\n", "Eine Aufnahme läuft bereits\n", "Captura en curso\n")
+/* `capture --wait`: how the capture ended */
+X(CAP_SEL,
+  "已截取 %d×%d\n", "已截圖 %d×%d\n", "Captured %d×%d\n", "%d×%d をキャプチャしました\n", "%d×%d 캡처됨\n",
+  "Capturé %d×%d\n", "%d×%d aufgenommen\n", "Capturado %d×%d\n")
 X(ERR_NEED_RECT,
   "--out / --clip / --pin 需要和 --rect 或 --full 一起用\n",
   "--out / --clip / --pin 需要和 --rect 或 --full 一起用\n",
@@ -521,6 +606,9 @@ X(M_HIDE_PINS,
 X(M_CLOSE_PINS,
   "关闭所有贴图", "關閉所有貼圖", "Close all pins", "すべてのピンを閉じる", "고정 이미지 모두 닫기",
   "Fermer les épingles", "Alle Pins schließen", "Cerrar las fijadas")
+X(M_DISABLE_HK,
+  "禁用快捷键", "停用快速鍵", "Disable hotkeys", "ホットキーを無効化", "단축키 비활성화",
+  "Désactiver les raccourcis", "Tastenkürzel deaktivieren", "Desactivar atajos")
 X(M_SETTINGS, "首选项...", "偏好設定...", "Settings...", "設定...", "설정...", "Préférences...",
   "Einstellungen...", "Ajustes...")
 X(M_HELP, "帮助", "說明", "Help", "ヘルプ", "도움말", "Aide", "Hilfe", "Ayuda")
@@ -562,8 +650,8 @@ X(SHORTCUTS_TITLE,
   "Raccourcis de SnapRail", "SnapRail-Tastenkürzel", "Atajos de SnapRail")
 /* the tabs, in the order of PG_* */
 X(TAB_GENERAL, "常规", "一般", "General", "全般", "일반", "Général", "Allgemein", "General")
-X(TAB_CAPTURE, "截屏", "截圖", "Capture", "キャプチャ", "캡처", "Capture", "Aufnahme", "Captura")
-X(TAB_HOTKEYS, "控制", "快速鍵", "Hotkeys", "ホットキー", "단축키", "Raccourcis", "Tasten", "Atajos")
+X(TAB_CAPTURE, "截图", "截圖", "Capture", "キャプチャ", "캡처", "Capture", "Aufnahme", "Captura")
+X(TAB_HOTKEYS, "快捷键", "快速鍵", "Hotkeys", "ホットキー", "단축키", "Raccourcis", "Tasten", "Atajos")
 X(TAB_UPDATE, "更新", "更新", "Update", "更新", "업데이트", "Mise à jour", "Update", "Actualización")
 X(TAB_OCR, "文字识别", "文字辨識", "OCR", "OCR", "OCR", "OCR", "OCR", "OCR")
 X(TAB_QR, "二维码", "QR", "QR", "QR", "QR", "QR", "QR", "QR")
@@ -595,8 +683,7 @@ X(G_PIN_TEXT,
 X(G_LANG, "语言:", "語言:", "Language:", "言語:", "언어:", "Langue :", "Sprache:", "Idioma:")
 X(G_LANG_AUTO, "自动（%s）", "自動（%s）", "Auto (%s)", "自動（%s）", "자동 (%s)", "Auto (%s)", "Automatisch (%s)",
   "Automático (%s)")
-X(G_THEME, "工具栏主题:", "工具列主題:", "Toolbar theme:", "ツールバーのテーマ:", "도구 모음 테마:", "Thème de la barre :",
-  "Design der Leiste:", "Tema de la barra:")
+X(G_THEME, "外观主题", "外觀主題", "Theme", "テーマ", "테마", "Thème", "Design", "Tema")
 X(G_THEME_AUTO, "跟随系统", "跟隨系統", "Same as Windows", "Windows に合わせる", "Windows 설정 따름", "Comme Windows",
   "Wie Windows", "Como Windows")
 X(G_THEME_LIGHT, "浅色", "淺色", "Light", "ライト", "밝게", "Clair", "Hell", "Claro")
@@ -608,7 +695,7 @@ X(G_PATH, "路径:", "路徑:", "Path:", "パス:", "경로:", "Chemin :", "Pfad
 X(G_OPEN_DIR,
   "打开所在文件夹", "開啟資料夾", "Open folder", "フォルダーを開く", "폴더 열기", "Ouvrir le dossier",
   "Ordner öffnen", "Abrir carpeta")
-X(G_OPEN_INI, "打开", "開啟", "Open", "開く", "열기", "Ouvrir", "Öffnen", "Abrir")
+X(G_OPEN_INI, "打开配置文件", "開啟設定檔", "Open configuration file", "設定ファイルを開く", "설정 파일 열기", "Ouvrir le fichier de configuration", "Konfigurationsdatei öffnen", "Abrir archivo de configuración")
 X(DEFAULTS, "恢复默认", "還原預設值", "Reset", "既定に戻す", "기본값 복원", "Réinitialiser", "Zurücksetzen",
   "Restablecer")
 X(C_MODE, "截屏方式:", "截圖方式:", "Mode:", "方式:", "방식:", "Mode :", "Modus:", "Modo:")
@@ -644,27 +731,61 @@ X(C_DETECT_ELEMENTS,
   "窗口和界面元素", "視窗和介面元素", "Windows and UI elements", "ウィンドウと UI 要素", "창과 UI 요소",
   "Fenêtres et éléments d'interface", "Fenster und Oberflächenelemente", "Ventanas y elementos de interfaz")
 X(C_EXIT_ASK,
-  "退出截屏时提示", "結束截圖時提示", "Ask before leaving a capture", "キャプチャ終了時に確認する", "캡처를 종료할 때 확인",
-  "Demander avant de quitter une capture", "Vor dem Verlassen einer Aufnahme fragen",
-  "Preguntar antes de salir de una captura")
+  "退出截图时确认", "結束截圖時確認", "Confirm when leaving capture", "キャプチャ終了時に確認する", "캡처를 종료할 때 확인",
+  "Confirmer en quittant la capture", "Aufnahme nur nach Bestätigung verlassen",
+  "Confirmar al salir de la captura")
+X(C_EXIT_ASK_RIGHT,
+  "右键退出截图时确认", "按右鍵結束截圖時確認", "Confirm exit with a right click", "右クリックで終了するときに確認する",
+  "마우스 오른쪽 버튼으로 종료할 때 확인", "Confirmer la sortie par clic droit", "Beenden per Rechtsklick bestätigen",
+  "Confirmar al salir con el botón derecho")
+X(C_ASK_ALWAYS, "始终确认", "一律確認", "Always confirm", "常に確認", "항상 확인", "Toujours confirmer", "Immer bestätigen", "Confirmar siempre")
+X(C_ASK_ESC, "仅 Esc 确认", "僅 Esc 確認", "Esc only", "Esc のみ", "Esc만", "Échap uniquement", "Nur Esc", "Solo Esc")
+X(C_ASK_RIGHT, "仅右键确认", "僅右鍵確認", "Right click only", "右クリックのみ", "오른쪽 클릭만", "Clic droit uniquement", "Nur Rechtsklick", "Solo clic derecho")
+X(C_ASK_OFF, "关闭", "關閉", "Off", "オフ", "끔", "Désactivé", "Aus", "Desactivado")
 X(C_SAVE_DIR,
   "默认保存位置", "預設儲存位置", "Default save location", "既定の保存先", "기본 저장 위치",
   "Dossier d'enregistrement par défaut", "Standardspeicherort", "Carpeta de guardado predeterminada")
+X(C_REC_DIR,
+  "录屏保存位置", "錄影儲存位置", "Recording save location", "録画の保存先", "녹화 저장 위치",
+  "Dossier des enregistrements", "Speicherort für Aufnahmen", "Carpeta de grabaciones")
+X(C_REC_SAME,
+  "（同默认保存位置）", "（同預設儲存位置）", "(same as the default)", "（既定の保存先と同じ）",
+  "(기본 저장 위치와 같음)", "(comme le dossier par défaut)", "(wie der Standardspeicherort)",
+  "(igual que la carpeta predeterminada)")
 X(C_CHANGE, "更改…", "變更…", "Change…", "変更…", "변경…", "Changer…", "Ändern…", "Cambiar…")
 X(C_NAME, "文件名格式:", "檔案名稱格式:", "File name format:", "ファイル名の形式:", "파일 이름 형식:", "Format du nom :",
   "Dateinamenformat:", "Formato del nombre:")
+X(C_APP_NAME, "文件名前加上:", "檔案名稱前加上:", "Start the file name with:", "ファイル名の先頭に付ける:",
+  "파일 이름 앞에 붙이기:", "Commencer le nom du fichier par :", "Dateinamen beginnen mit:",
+  "Empezar el nombre del archivo con:")
+/* what goes there, in the order of Config.app_title */
+X(C_APP_PROGRAM, "程序名", "程式名稱", "the program's name", "プログラム名", "프로그램 이름", "le nom du programme",
+  "dem Programmnamen", "el nombre del programa")
+X(C_APP_TITLE, "窗口标题", "視窗標題", "the window's title", "ウィンドウのタイトル", "창 제목", "le titre de la fenêtre",
+  "dem Fenstertitel", "el título de la ventana")
 X(C_ALSO_SAVE,
-  "截图时同时保存文件", "截圖時同時儲存檔案", "Also save each capture as a file", "キャプチャ時にファイルにも保存する",
-  "캡처할 때 파일로도 저장", "Enregistrer aussi chaque capture dans un fichier",
-  "Aufnahmen zusätzlich als Datei speichern", "Guardar también cada captura en un archivo")
+  "复制或贴图时同时保存", "複製或貼圖時同時儲存", "Save a file when copying or pinning", "コピーやピン留め時にも保存する",
+  "복사하거나 고정할 때 파일로도 저장", "Enregistrer aussi lors de la copie ou de l'épinglage",
+  "Beim Kopieren oder Anheften auch speichern", "Guardar también al copiar o fijar")
 /* the question itself (main.c): its text, its box, its button */
 X(LEAVE_ASK,
   "确认退出本次截屏？", "確定要結束這次截圖嗎？", "Leave this capture?", "このキャプチャを終了しますか？", "이 캡처를 종료할까요?",
   "Quitter cette capture ?", "Diese Aufnahme verlassen?", "¿Salir de esta captura?")
-X(LEAVE_KEEP, "退出时提示", "結束時提示", "Ask when leaving", "終了時に確認する", "종료할 때 확인", "Demander en quittant",
-  "Beim Verlassen fragen", "Preguntar al salir")
+X(LEAVE_KEEP, "下次按 Esc 退出时确认", "下次按 Esc 結束時確認", "Confirm next time I exit with Esc", "次回 Esc で終了するときに確認する",
+  "다음에 Esc로 종료할 때 확인", "Confirmer la prochaine fois avec Échap", "Beim nächsten Beenden mit Esc nachfragen", "Confirmar la próxima vez que salga con Esc")
 X(LEAVE_YES, "退出", "結束", "Leave", "終了", "종료", "Quitter", "Verlassen", "Salir")
+X(LEAVE_STAY, "继续截图", "繼續截圖", "Keep capturing", "撮影を続ける", "캡처 계속", "Continuer la capture",
+  "Aufnahme fortsetzen", "Seguir capturando")
+X(LEAVE_EDIT_STAY, "继续编辑", "繼續編輯", "Keep editing", "編集を続ける", "편집 계속", "Continuer la retouche",
+  "Weiter bearbeiten", "Seguir editando")
+X(LEAVE_EDIT_ASK, "退出编辑并放弃本次修改？", "退出編輯並捨棄這次修改？", "Discard changes and leave the editor?",
+  "今回の変更を破棄して編集を終了しますか？", "변경 사항을 버리고 편집을 종료할까요?",
+  "Abandonner les modifications et quitter la retouche ?", "Änderungen verwerfen und den Editor schließen?",
+  "¿Descartar los cambios y salir del editor?")
 X(H_CAPTURE, "截屏:", "截圖:", "Capture:", "キャプチャ:", "캡처:", "Capturer :", "Aufnehmen:", "Capturar:")
+X(H_COPY,
+  "截屏并自动复制:", "截圖並自動複製:", "Capture and copy:", "キャプチャしてコピー:", "캡처 후 자동 복사:",
+  "Capturer et copier :", "Aufnahme kopieren:", "Capturar y copiar:")
 X(H_QUICK, "快速截屏:", "快速截圖:", "Quick capture:", "クイック撮影:", "빠른 캡처:", "Capture rapide :", "Schnellaufnahme:",
   "Captura rápida:")
 X(H_PIN, "贴图:", "貼圖:", "Pin:", "ピン留め:", "고정:", "Épingler :", "Anheften:", "Fijar:")
@@ -674,14 +795,21 @@ X(H_TOGGLE,
 X(H_OCR, "识别文字:", "辨識文字:", "Read text:", "文字認識:", "텍스트 인식:", "Lire le texte :", "Text erkennen:", "Leer texto:")
 X(H_OCRCOPY, "复制文字:", "複製文字:", "Copy text:", "文字コピー:", "텍스트 복사:", "Copier le texte :", "Text kopieren:",
   "Copiar texto:")
+X(H_PICK, "取色器:", "取色器:", "Color picker:", "カラーピッカー:", "색상 추출:", "Pipette :", "Farbwähler:",
+  "Cuentagotas:")
+X(H_RECORD, "录屏:", "螢幕錄影:", "Screen recording:", "画面録画:", "화면 녹화:", "Filmer l'écran :",
+  "Bildschirmaufnahme:", "Grabar pantalla:")
+X(H_WINDOW, "快存当前窗口", "快存目前視窗", "Save active window", "現在の窓を保存", "활성 창 저장",
+  "Sauver la fenêtre", "Aktives Fenster", "Guardar ventana")
+X(H_LONG, "长截图", "長截圖", "Scrolling capture", "スクロールキャプチャ", "스크롤 캡처", "Capture défilante", "Scrollaufnahme", "Captura con desplazamiento")
 X(H_HINT,
-  "单击输入框后按下新的快捷键，Backspace 清除。", "點一下輸入框後按下新的快速鍵，Backspace 清除。",
-  "Click a field, then press the new keys. Backspace clears it.",
-  "入力欄をクリックして新しいキーを押します。Backspace で解除。",
-  "입력란을 클릭하고 새 단축키를 누르세요. Backspace로 지웁니다.",
-  "Cliquez sur un champ, puis tapez le raccourci. Retour arrière l'efface.",
-  "Feld anklicken, dann die neuen Tasten drücken. Die Rücktaste löscht.",
-  "Haz clic en un campo y pulsa las teclas. Retroceso lo borra.")
+  "点击或按 Enter 录入，Esc 或 Backspace 清除。", "點選或按 Enter 輸入，Esc 或 Backspace 清除。",
+  "Click or press Enter to record. Esc or Backspace clears the shortcut.",
+  "クリックか Enter で入力。Esc または Backspace で解除。",
+  "클릭 또는 Enter로 입력, Esc 또는 Backspace로 해제.",
+  "Clic ou Entrée pour saisir. Échap ou Retour arrière efface le raccourci.",
+  "Klick oder Eingabe zum Erfassen. Esc oder Rücktaste löscht die Belegung.",
+  "Clic o Intro para grabar. Esc o Retroceso borra el atajo.")
 X(H_FULLSCREEN,
   "全屏程序（如游戏）在前台时让出快捷键", "全螢幕程式（如遊戲）在前景時讓出快速鍵", "Leave the hotkeys to full-screen apps (like games)",
   "全画面のアプリ（ゲームなど）にホットキーを譲る", "전체 화면 앱(게임 등)에 단축키 양보",
@@ -741,6 +869,9 @@ X(SC_G_PIN, "贴图", "貼圖", "Pins", "ピン留め", "고정", "Épingles", "
 X(SC_G_TIPS, "小技巧", "小技巧", "Tips", "ヒント", "팁", "Astuces", "Tipps", "Trucos")
 X(SC_START, "开始截图", "開始截圖", "Start a capture", "キャプチャ開始", "캡처 시작", "Lancer une capture",
   "Aufnahme starten", "Capturar")
+X(SC_COPY_HK,
+  "截屏并自动复制", "截圖並自動複製", "Capture and copy", "キャプチャしてコピー", "캡처 후 자동 복사",
+  "Capturer et copier", "Aufnehmen & kopieren", "Capturar y copiar")
 X(SC_QUICK,
   "全屏截图并保存", "全螢幕截圖並儲存", "Save the whole screen", "全画面を保存", "전체 화면 저장",
   "Enregistrer tout l'écran", "Ganzen Bildschirm speichern", "Guardar toda la pantalla")
@@ -755,6 +886,10 @@ X(SC_OCR, "识别文字", "辨識文字", "Recognize text", "文字を読み取�
   "Reconocer texto")
 X(SC_LONG, "长截图", "長截圖", "Scrolling capture", "スクロールキャプチャ", "스크롤 캡처", "Capture défilante", "Scrollaufnahme",
   "Captura con desplazamiento")
+X(SC_REC, "录屏", "螢幕錄影", "Screen recording", "画面録画", "화면 녹화", "Enregistrement d'écran",
+  "Bildschirmaufnahme", "Grabar pantalla")
+X(SC_GIF, "录制 GIF", "錄製 GIF", "Record GIF", "GIF 録画", "GIF 녹화", "Enregistrer en GIF",
+  "GIF aufnehmen", "Grabar GIF")
 X(SC_CANCEL, "退出", "取消", "Cancel", "キャンセル", "취소", "Quitter", "Abbrechen", "Cancelar")
 X(SC_UNDO, "撤销", "復原", "Undo", "元に戻す", "실행 취소", "Annuler", "Rückgängig", "Deshacer")
 X(SC_PIN_CLIP,
@@ -772,6 +907,14 @@ X(SC_NUDGE10, "挪十个像素", "移動十個像素", "Move by ten pixels", "10
   "Déplacer de dix pixels", "Um 10 Pixel verschieben", "Mover diez píxeles")
 X(SC_COLOR, "取颜色", "取色", "Pick a color", "色を取得", "색상 추출", "Prélever une couleur", "Farbe kopieren",
   "Copiar el color")
+X(SC_SIZE, "选区位置和大小", "選取範圍位置和大小", "Selection position and size", "選択範囲の位置とサイズ",
+  "선택 영역 위치와 크기", "Position et taille de la sélection", "Position und Größe der Auswahl",
+  "Posición y tamaño de la selección")
+X(SZ_POS, "位置", "位置", "Position", "位置", "위치", "Position", "Position", "Posición")
+X(SZ_SIZE, "大小", "大小", "Size", "サイズ", "크기", "Taille", "Größe", "Tamaño")
+X(SZ_PRESET, "预设", "預設", "Preset", "プリセット", "프리셋", "Préréglage", "Vorgabe", "Predefinido")
+X(SC_PICKER, "打开取色器", "開啟取色器", "Open the color picker", "カラーピッカーを開く", "색상 추출 열기",
+  "Ouvrir la pipette", "Farbwähler öffnen", "Abrir el cuentagotas")
 X(K_CLICK, "单击", "點一下", "Click", "クリック", "클릭", "Clic", "Klick", "Clic")
 X(K_ENTER_DBL,
   "Enter 或 双击", "Enter 或 點兩下", "Enter or double-click", "Enter またはダブルクリック", "Enter 또는 더블클릭",
@@ -932,6 +1075,7 @@ X(TIP_TOOL9, "序号  Ctrl+9", "序號  Ctrl+9", "Number  Ctrl+9", "番号  Ctrl
   "Nummer  Ctrl+9", "Número  Ctrl+9")
 X(TIP_TOOL10, "聚光灯", "聚光燈", "Spotlight", "スポットライト", "스포트라이트", "Projecteur", "Spotlight", "Foco")
 X(TIP_TOOL11, "放大镜", "放大鏡", "Magnifier", "拡大鏡", "돋보기", "Loupe", "Lupe", "Lupa")
+X(TIP_TOOL12, "五角星", "五角星", "Star", "星形", "별", "Étoile", "Stern", "Estrella")
 X(TIP_UNDO, "撤销  Ctrl+Z", "復原  Ctrl+Z", "Undo  Ctrl+Z", "元に戻す  Ctrl+Z", "실행 취소  Ctrl+Z",
   "Annuler  Ctrl+Z", "Rückgängig  Ctrl+Z", "Deshacer  Ctrl+Z")
 X(TIP_REDO, "重做  Ctrl+Y", "重做  Ctrl+Y", "Redo  Ctrl+Y", "やり直し  Ctrl+Y", "다시 실행  Ctrl+Y",
@@ -981,6 +1125,10 @@ X(TIP_FRONT, "置于顶层", "移到最上層", "Bring to front", "最前面へ�
   "In den Vordergrund", "Traer al frente")
 X(TIP_BACK, "置于底层", "移到最下層", "Send to back", "最背面へ移動", "맨 뒤로 보내기", "Mettre à l'arrière-plan",
   "In den Hintergrund", "Enviar al fondo")
+X(TIP_REC, "录屏  Ctrl+Shift+R", "螢幕錄影  Ctrl+Shift+R", "Record  Ctrl+Shift+R", "画面録画  Ctrl+Shift+R", "화면 녹화  Ctrl+Shift+R",
+  "Enregistrer l'écran  Ctrl+Shift+R", "Bildschirm aufnehmen  Ctrl+Shift+R", "Grabar pantalla  Ctrl+Shift+R")
+X(TIP_GIF, "录制 GIF  Ctrl+Shift+G", "錄製 GIF  Ctrl+Shift+G", "Record GIF  Ctrl+Shift+G", "GIF 録画  Ctrl+Shift+G", "GIF 녹화  Ctrl+Shift+G",
+  "Enregistrer en GIF  Ctrl+Shift+G", "GIF aufnehmen  Ctrl+Shift+G", "Grabar GIF  Ctrl+Shift+G")
 /* the three sizes */
 X(TIP_SIZE0, "细  (滚轮调节)", "細  (滾輪調整)", "Thin  (wheel to change)", "細い  (ホイールで調整)",
   "가늘게  (휠로 조절)", "Fin  (molette pour changer)", "Dünn  (Mausrad zum Ändern)", "Fino  (rueda para cambiar)")
@@ -991,6 +1139,24 @@ X(TIP_SIZE2, "粗  (滚轮调节)", "粗  (滾輪調整)", "Thick  (wheel to cha
   "굵게  (휠로 조절)", "Épais  (molette pour changer)", "Dick  (Mausrad zum Ändern)",
   "Grueso  (rueda para cambiar)")
 /* the magnifier's three sizes: its factors, the same in every language */
+X(LENS_SPACE_SHORT, "空间不足", "空間不足", "No room", "空きなし", "공간 부족", "Pas de place", "Kein Platz", "Sin espacio")
+X(LENS_SPACE, "放大图空间不足", "放大圖空間不足", "No room for magnified view", "拡大表示のスペースが足りません", "확대할 공간이 부족합니다", "Pas de place pour la loupe", "Kein Platz für die Lupe", "Sin espacio para la lupa")
+X(COLOR_SLOT_TIP, "#%06X  右键改色", "#%06X  右鍵改色", "#%06X  Right-click to edit", "#%06X  右クリックで色を変更", "#%06X  우클릭으로 색 변경", "#%06X  Clic droit pour modifier", "#%06X  Rechtsklick zum Ändern", "#%06X  Clic derecho para editar")
+X(COLOR_SAMPLE_NEEDS_SLOT, "先选择一个色格", "先選擇一個色格", "Select a swatch first", "先に色を選択してください", "먼저 색칸을 선택하세요", "Sélectionnez d’abord une case", "Zuerst ein Farbfeld wählen", "Selecciona primero una casilla")
+X(COLOR_SAMPLE, "取色到当前色格（Esc 或右键取消）", "取色到目前色格（Esc 或右鍵取消）", "Pick for selected swatch (Esc or right-click to cancel)", "選択中の色に採取（Esc または右クリックで取消）", "선택한 색칸에 담기 (Esc 또는 우클릭으로 취소)", "Prélever pour la case choisie (Échap ou clic droit pour annuler)", "Farbe für gewähltes Feld aufnehmen (Esc oder Rechtsklick zum Abbrechen)", "Tomar color para la casilla elegida (Esc o clic derecho para cancelar)")
+X(SHAPE_OUTLINE, "空心", "空心", "Outline", "枠線", "윤곽선", "Contour", "Umriss", "Contorno")
+X(SHAPE_FILL, "实心填充", "實心填滿", "Solid fill", "塗りつぶし", "단색 채우기", "Remplissage uni", "Vollfüllung", "Relleno sólido")
+X(SHAPE_BORDERED, "描边填充（选择描边颜色）", "外框填滿（選擇外框色彩）", "Fill with border (choose border color)", "枠線付き塗りつぶし（枠線の色を選択）", "테두리와 채우기 (테두리 색 선택)", "Remplissage avec contour (choisir sa couleur)", "Füllung mit Rand (Randfarbe wählen)", "Relleno con borde (elegir color del borde)")
+X(MARKER_OPACITY, "荧光笔不透明度", "螢光筆不透明度", "Highlighter opacity", "蛍光ペンの不透明度", "형광펜 불투명도", "Opacité du surligneur", "Deckkraft des Textmarkers", "Opacidad del resaltador")
+X(TEXT_BOLD_TIP, "粗体", "粗體", "Bold", "太字", "굵게", "Gras", "Fett", "Negrita")
+X(TEXT_ITALIC_TIP, "斜体", "斜體", "Italic", "斜体", "기울임꼴", "Italique", "Kursiv", "Cursiva")
+X(TEXT_SHADOW_TIP, "文字阴影", "文字陰影", "Text shadow", "文字の影", "텍스트 그림자", "Ombre du texte", "Textschatten", "Sombra de texto")
+X(TOOL_OPTIONS, "选择工具", "選擇工具", "Choose tool", "ツールを選択", "도구 선택", "Choisir un outil", "Werkzeug wählen", "Elegir herramienta")
+X(ARROW_TAPER, "渐细箭头", "漸細箭頭", "Tapered arrow", "先細りの矢印", "꼬리가 가늘어지는 화살표", "Flèche effilée", "Pfeil mit verjüngtem Schaft", "Flecha de grosor variable")
+X(ARROW_EVEN, "等宽箭头", "等寬箭頭", "Uniform-width arrow", "軸が等幅の矢印", "일정한 굵기의 화살표", "Flèche à tige uniforme", "Pfeil mit gleichmäßigem Schaft", "Flecha de grosor uniforme")
+X(STROKE_SOLID, "实线", "實線", "Solid line", "実線", "실선", "Trait continu", "Durchgezogene Linie", "Línea continua")
+X(STROKE_DASH, "虚线", "虛線", "Dashed line", "破線", "파선", "Tirets", "Gestrichelte Linie", "Línea discontinua")
+X(STROKE_DOT, "点线", "點線", "Dotted line", "点線", "점선", "Pointillés", "Gepunktete Linie", "Línea de puntos")
 X(TIP_ZOOM2, "×2", "×2", "×2", "×2", "×2", "×2", "×2", "×2")
 X(TIP_ZOOM3, "×3", "×3", "×3", "×3", "×3", "×3", "×3", "×3")
 X(TIP_ZOOM4, "×4", "×4", "×4", "×4", "×4", "×4", "×4", "×4")
@@ -1008,11 +1174,69 @@ X(OV_SAVE_FAILED,
   "保存に失敗しました。パスと権限を確認してください。", "저장 실패. 경로와 권한을 확인하세요.",
   "Échec de l'enregistrement. Vérifiez le chemin et les droits.",
   "Speichern fehlgeschlagen. Pfad und Rechte prüfen.", "Error al guardar. Revisa la ruta y los permisos.")
+X(REC_SAVED, "录屏已保存", "螢幕錄影已儲存", "Recording saved", "録画を保存しました", "녹화 저장됨",
+  "Enregistrement sauvegardé", "Aufnahme gespeichert", "Grabación guardada")
+X(REC_FAILED, "录屏失败", "螢幕錄影失敗", "Recording failed", "録画に失敗しました", "녹화 실패",
+  "Échec de l'enregistrement", "Aufnahme fehlgeschlagen", "Error al grabar")
+X(REC_INTERRUPTED, "录屏中断，已保存片段", "螢幕錄影中斷，已儲存片段",
+  "Recording interrupted. Clip saved.", "録画が中断されました。ここまでを保存しました。",
+  "녹화가 중단되어 지금까지의 영상을 저장했습니다.", "Enregistrement interrompu. Extrait enregistré.",
+  "Aufnahme unterbrochen. Ausschnitt gespeichert.", "Grabación interrumpida. Se guardó el fragmento.")
+X(REC_BUSY, "正在录屏，请先停止", "正在錄影，請先停止", "Recording is already in progress",
+  "録画中です。先に停止してください", "녹화 중입니다. 먼저 중지하세요", "Un enregistrement est déjà en cours",
+  "Eine Aufnahme läuft bereits", "Ya se está grabando")
+X(REC_SAVING, "正在保存…", "正在儲存…", "Saving…", "保存中…", "저장 중…", "Enregistrement…",
+  "Wird gespeichert…", "Guardando…")
+X(REC_PAUSED, "已暂停", "已暫停", "Paused", "一時停止", "일시 정지", "En pause", "Pausiert", "En pausa")
+X(REC_TRAY_PAUSE, "暂停录屏", "暫停錄影", "Pause recording", "録画を一時停止", "녹화 일시 정지",
+  "Mettre l’enregistrement en pause", "Aufnahme pausieren", "Pausar la grabación")
+X(REC_TRAY_RESUME, "继续录屏", "繼續錄影", "Resume recording", "録画を再開", "녹화 재개",
+  "Reprendre l’enregistrement", "Aufnahme fortsetzen", "Reanudar la grabación")
+X(REC_TRAY_END, "结束录屏", "結束錄影", "Stop recording", "録画を終了", "녹화 종료",
+  "Arrêter l’enregistrement", "Aufnahme beenden", "Finalizar la grabación")
+X(REC_START, "开始录制  Enter", "開始錄影  Enter", "Start  Enter", "録画開始  Enter", "녹화 시작  Enter",
+  "Démarrer  Entrée", "Starten  Eingabe", "Iniciar  Intro")
+X(REC_CANCEL, "取消  Esc", "取消  Esc", "Cancel  Esc", "キャンセル  Esc", "취소  Esc", "Annuler  Échap",
+  "Abbrechen  Esc", "Cancelar  Esc")
+X(REC_STOP, "停止录制", "停止錄影", "Stop recording", "録画を停止", "녹화 중지", "Arrêter l'enregistrement",
+  "Aufnahme stoppen", "Detener grabación")
+X(REC_PAUSE, "暂停  Ctrl+Shift+P", "暫停  Ctrl+Shift+P", "Pause  Ctrl+Shift+P", "一時停止  Ctrl+Shift+P",
+  "일시 정지  Ctrl+Shift+P", "Pause  Ctrl+Shift+P", "Pause  Ctrl+Shift+P", "Pausar  Ctrl+Shift+P")
+X(REC_RESUME, "继续  Ctrl+Shift+P", "繼續  Ctrl+Shift+P", "Resume  Ctrl+Shift+P", "再開  Ctrl+Shift+P",
+  "재개  Ctrl+Shift+P", "Reprendre  Ctrl+Shift+P", "Fortsetzen  Ctrl+Shift+P", "Reanudar  Ctrl+Shift+P")
+X(REC_DISCARD, "放弃录制", "放棄錄影", "Discard recording", "録画を破棄", "녹화 버리기",
+  "Supprimer l'enregistrement", "Aufnahme verwerfen", "Descartar grabación")
+X(REC_CURSOR, "录制鼠标", "錄製游標", "Record cursor", "カーソルを録画", "커서 녹화", "Capturer le curseur",
+  "Cursor aufnehmen", "Grabar cursor")
+X(REC_CLICK_FX, "点击高亮", "點擊高亮", "Click highlight", "クリック強調", "클릭 강조", "Surligner les clics",
+  "Klick hervorheben", "Resaltar clics")
+X(REC_COUNTDOWN, "倒计时", "倒數計時", "Countdown", "カウントダウン", "카운트다운", "Compte à rebours",
+  "Countdown", "Cuenta atrás")
+X(REC_AUD_OFF, "无声", "無聲", "Off", "無音", "끔", "Muet", "Aus", "Sin audio")
+X(REC_AUD_SYS, "系统音", "系統音", "System", "システム", "시스템", "Système", "System", "Sistema")
+X(REC_AUD_MIC, "麦克风", "麥克風", "Mic", "マイク", "마이크", "Micro", "Mikro", "Micro")
+X(REC_AUD_BOTH, "全部", "全部", "Both", "両方", "모두", "Les deux", "Beide", "Ambos")
+X(REC_AUD_MISSING, "无法采集：%s　实际录音：%s", "無法擷取：%s　實際錄音：%s",
+  "Unavailable: %s   Recording audio: %s", "取得不可：%s　録音：%s", "사용 불가: %s   녹음: %s",
+  "Indisponible : %s   Audio enregistré : %s", "Nicht verfügbar: %s   Audioaufnahme: %s",
+  "No disponible: %s   Audio grabado: %s")
+X(REC_AUD_LOST, "音源中断：%s　当前录音：%s", "音源中斷：%s　目前錄音：%s", "Audio lost: %s   Now recording: %s",
+  "音声が中断：%s　現在の録音：%s", "음원 중단: %s   현재 녹음: %s", "Audio interrompu : %s   Audio restant : %s",
+  "Audio unterbrochen: %s   Verbleibend: %s", "Audio interrumpido: %s   Audio restante: %s")
+X(REC_AUD_PARTIAL, "%s（部分录音：%s）", "%s（部分錄音：%s）", "%s (partial audio: %s)", "%s（音声の一部のみ：%s）",
+  "%s (일부만 녹음: %s)", "%s (audio partiel : %s)", "%s (Teilaufnahme: %s)", "%s (audio parcial: %s)")
+X(REC_AUD_RESULT, "%s（音轨：%s）", "%s（音軌：%s）", "%s (audio: %s)", "%s（音声：%s）",
+  "%s (오디오: %s)", "%s (audio : %s)", "%s (Audio: %s)", "%s (audio: %s)")
+X(REC_MUTE, "静音", "靜音", "Mute", "ミュート", "음소거", "Couper le son", "Stummschalten", "Silenciar")
+X(REC_UNMUTE, "取消静音", "取消靜音", "Unmute", "ミュート解除", "음소거 해제", "Réactiver le son",
+  "Ton einschalten", "Activar audio")
 
 /* ---- pins (pin.c) ---- */
 X(PIN_OPACITY, "不透明度 %d%%", "不透明度 %d%%", "Opacity %d%%", "不透明度 %d%%", "불투명도 %d%%", "Opacité %d%%",
   "Deckkraft %d%%", "Opacidad %d%%")
 X(PIN_COPIED, "已复制", "已複製", "Copied", "コピーしました", "복사됨", "Copié", "Kopiert", "Copiado")
+X(PIN_COPY_FAILED, "复制失败", "複製失敗", "Copy failed", "コピーできません", "복사 실패", "Échec de la copie",
+  "Kopieren fehlgeschlagen", "No se pudo copiar")
 X(PIN_SAVED, "已保存", "已儲存", "Saved", "保存しました", "저장됨", "Enregistré", "Gespeichert", "Guardado")
 X(PIN_SAVE_FAILED, "保存失败", "儲存失敗", "Save failed", "保存できません", "저장 실패", "Échec", "Fehlgeschlagen",
   "Error al guardar")
@@ -1022,14 +1246,17 @@ X(PM_SAVE,
   "另存为...\tCtrl+S", "另存新檔...\tCtrl+S", "Save as...\tCtrl+S", "名前を付けて保存...\tCtrl+S",
   "다른 이름으로 저장...\tCtrl+S", "Enregistrer sous...\tCtrl+S", "Speichern unter...\tCtrl+S",
   "Guardar como...\tCtrl+S")
+X(PM_EDIT, "编辑图片\tSpace", "編輯圖片\tSpace", "Edit image\tSpace", "画像を編集\tSpace", "이미지 편집\tSpace",
+  "Modifier l’image\tEspace", "Bild bearbeiten\tLeertaste", "Editar imagen\tEspacio")
 X(PM_RESET, "恢复原始大小", "原始大小", "Original size", "元のサイズに戻す", "원래 크기로", "Taille d'origine",
   "Originalgröße", "Tamaño original")
 X(PM_CLOSE, "关闭\tEsc", "關閉\tEsc", "Close\tEsc", "閉じる\tEsc", "닫기\tEsc", "Fermer\tEsc", "Schließen\tEsc",
   "Cerrar\tEsc")
 X(PM_OCR, "复制文字", "複製文字", "Copy text", "テキストをコピー", "텍스트 복사", "Copier le texte", "Text kopieren",
   "Copiar texto")
-X(PM_TOP_ALL, "置顶所有贴图", "置頂所有貼圖", "All pins on top", "すべてのピンを手前に表示", "모든 고정 이미지를 위에",
-  "Toutes les épingles au premier plan", "Alle Pins im Vordergrund", "Todas las imágenes siempre visibles")
+X(PM_TOP_ALL, "贴图默认置顶", "貼圖預設置頂", "Keep pins on top by default", "ピンを既定で手前に表示",
+  "기본적으로 고정 이미지를 위에", "Épingles au premier plan par défaut", "Pins standardmäßig im Vordergrund",
+  "Imágenes fijas encima por defecto")
 X(PM_TOP, "置顶这个贴图", "置頂這張貼圖", "This pin on top", "このピンを手前に表示", "이 고정 이미지를 위에",
   "Cette épingle au premier plan", "Diesen Pin im Vordergrund", "Esta imagen siempre visible")
 X(RACK_TITLE, "晾衣架", "晾衣架", "Pin rack", "ピンラック", "이미지 보관대", "Porte-images", "Bilderablage", "Estante de imágenes")
@@ -1064,6 +1291,8 @@ X(OCR_FAILED, "识别失败", "辨識失敗", "Text recognition failed", "文字
   "Échec de la reconnaissance", "Texterkennung fehlgeschlagen", "Error al reconocer el texto")
 X(OCR_COPY, "复制", "複製", "Copy", "コピー", "복사", "Copier", "Kopieren", "Copiar")
 X(OCR_TABLE, "表格", "表格", "Table", "表", "표", "Tableau", "Tabelle", "Tabla")
+X(LONG_EDIT, "编辑长截图", "編輯長截圖", "Edit long screenshot", "長いスクリーンショットを編集",
+  "긴 스크린샷 편집", "Modifier la capture longue", "Lange Aufnahme bearbeiten", "Editar captura larga")
 X(OCR_TRANSLATE, "翻译", "翻譯", "Translate", "翻訳", "번역", "Traduire", "Übersetzen", "Traducir")
 X(OCR_ORIGINAL, "原文", "原文", "Original", "原文", "원문", "Original", "Original", "Original")
 X(TRANSLATE_WORKING, "翻译中", "翻譯中", "Translating", "翻訳中", "번역 중", "Traduction", "Übersetzen", "Traduciendo")
@@ -1077,6 +1306,15 @@ X(TRANSLATE_ALREADY_CHINESE, "检测到中文，已跳过翻译", "偵測到中�
 X(LONG_HINT, "滚动页面，自动拼接", "捲動頁面，自動拼接", "Scroll the page: it is stitched as you go", "ページをスクロールすると自動でつなぎます",
   "페이지를 스크롤하면 자동으로 이어 붙입니다", "Faites défiler la page : elle est assemblée au fur et à mesure",
   "Seite scrollen: sie wird laufend zusammengesetzt", "Desplaza la página: se va uniendo sola")
+X(LONG_AUTO, "自动滚动中（点击暂停）", "自動捲動中（點擊暫停）", "Auto-scrolling (click to pause)", "自動スクロール中（クリックで一時停止）",
+  "자동 스크롤 중(클릭하여 일시정지)", "Défilement auto (cliquer pour suspendre)", "Automatisches Scrollen (Klick pausiert)",
+  "Desplazamiento automático (clic para pausar)")
+X(LONG_AUTO_PAUSED, "自动滚动已暂停（点击继续）", "自動捲動已暫停（點擊繼續）", "Paused (click to resume)", "一時停止中（クリックで再開）",
+  "일시정지됨(클릭하여 재개)", "En pause (cliquer pour reprendre)", "Pausiert (Klick setzt fort)", "En pausa (clic para continuar)")
+X(LONG_AUTO_END, "已到底", "已到底", "Bottom reached", "最後まで到達", "끝까지 도달", "Bas de page atteint", "Ende erreicht",
+  "Final de la página")
+X(LONG_AUTO_MANUAL, "请手动滚动", "請手動捲動", "Scroll manually", "手動でスクロールしてください", "직접 스크롤해 주세요",
+  "Faites défiler manuellement", "Bitte manuell scrollen", "Desplaza manualmente")
 X(LONG_LOST, "滚得太快了，往回滚一点", "捲得太快了，往回捲一點", "Too fast: scroll back a little", "速すぎます。少し戻してください", "너무 빠릅니다. 조금 되돌려 주세요",
   "Trop vite : revenez un peu en arrière", "Zu schnell: ein Stück zurückscrollen",
   "Demasiado rápido: vuelve un poco atrás")
@@ -1159,5 +1397,75 @@ X(SAVE_FILTER,
   "Imagen PNG (*.png)|*.png|Imagen JPEG (*.jpg)|*.jpg;*.jpeg|Imagen BMP (*.bmp)|*.bmp|")
 X(SAVE_TITLE, "保存截图", "儲存截圖", "Save the capture", "キャプチャを保存", "캡처 저장",
   "Enregistrer la capture", "Aufnahme speichern", "Guardar captura")
+
+/* ---- more of `capture --wait` (CAP_SEL): here at the end, so the numbers of the rows the capture uses stay ---- */
+X(CAP_TEXT,
+  "已识别文字\n", "已辨識文字\n", "Text recognized\n", "テキストを認識しました\n", "텍스트 인식됨\n",
+  "Texte reconnu\n", "Text erkannt\n", "Texto reconocido\n")
+X(CAP_LONG,
+  "长截图已结束\n", "長截圖已結束\n", "Long screenshot ended\n", "長いスクリーンショットを終了しました\n",
+  "긴 스크린샷 종료됨\n", "Capture longue terminée\n", "Lange Aufnahme beendet\n", "Captura larga terminada\n")
+X(CAP_CANCELLED,
+  "截图已取消\n", "截圖已取消\n", "Capture cancelled\n", "キャプチャをキャンセルしました\n", "캡처 취소됨\n",
+  "Capture annulée\n", "Aufnahme abgebrochen\n", "Captura cancelada\n")
+
+/* ---- preferences: opening SnapRail for one capture (settings.c) ---- */
+X(G_OPEN_CAPTURE,
+  "打开即截图，截完退出", "開啟即截圖，截完結束", "Capture on opening, quit when done", "起動したらキャプチャし、終わったら終了",
+  "실행하면 캡처하고 끝나면 종료", "Capturer à l'ouverture, puis quitter", "Beim Öffnen aufnehmen, danach beenden",
+  "Capturar al abrir y luego salir")
+X(G_OPEN_CAPTURE_NOTE,
+  "打开 SnapRail 就直接截图，截完（贴图也都关掉后）自动退出。\n开机启动的 SnapRail 仍然驻留托盘。\n按住 Shift 打开 SnapRail 进入首选项。",
+  "開啟 SnapRail 就直接截圖，截完（貼圖也都關閉後）自動結束。\n開機啟動的 SnapRail 仍然常駐系統匣。\n按住 Shift 開啟 SnapRail 進入偏好設定。",
+  "Opening SnapRail now starts a capture; it quits when the capture is done and its pins are closed.\n"
+  "Started with Windows, it still stays in the tray.\nHold Shift while opening SnapRail for Settings.",
+  "SnapRail を起動するとすぐキャプチャし、終わると（ピンもすべて閉じたら）終了します。\n"
+  "Windows 起動時に実行された SnapRail はトレイに残ります。\nShift を押しながら起動すると設定が開きます。",
+  "SnapRail를 실행하면 바로 캡처하고, 끝나면(고정 이미지도 모두 닫으면) 종료합니다.\n"
+  "Windows 시작 시 실행된 SnapRail는 트레이에 남습니다.\nShift를 누른 채 실행하면 설정이 열립니다.",
+  "Ouvrir SnapRail lance une capture ; il se ferme une fois la capture finie et ses épingles fermées.\n"
+  "Lancé au démarrage, il reste dans la zone de notification.\nMaintenez Maj en ouvrant SnapRail pour les préférences.",
+  "Beim Öffnen nimmt SnapRail gleich auf und beendet sich, wenn die Aufnahme fertig und ihre Pins geschlossen sind.\n"
+  "Mit Windows gestartet, bleibt es im Tray.\nUmschalt beim Öffnen gedrückt halten: Einstellungen.",
+  "Abrir SnapRail inicia una captura; se cierra al terminarla y cerrar sus imágenes fijadas.\n"
+  "Iniciado con Windows, sigue en la bandeja.\nMantén Mayús al abrir SnapRail para los ajustes.")
+
+/* Additional toolbar, tray and settings text. Keep prior ranges contiguous. */
+X(TIP_MORE, "更多操作  Shift+F10", "更多操作  Shift+F10", "More actions  Shift+F10", "その他の操作  Shift+F10",
+  "추가 작업  Shift+F10", "Autres actions  Shift+F10", "Weitere Aktionen  Shift+F10", "Más acciones  Shift+F10")
+X(TRAY_CAPTURE_TOOLS, "截图工具", "截圖工具", "Capture tools", "キャプチャツール", "캡처 도구",
+  "Outils de capture", "Aufnahmewerkzeuge", "Herramientas de captura")
+X(TRAY_PINS, "贴图", "貼圖", "Pinned images", "ピン留め画像", "고정 이미지",
+  "Images épinglées", "Angeheftete Bilder", "Imágenes fijadas")
+X(TAB_ADVANCED, "高级", "進階", "Advanced", "詳細設定", "고급", "Avancé", "Erweitert", "Avanzado")
+X(SETTINGS_BACK, "返回高级", "返回進階", "Back to Advanced", "詳細設定に戻る", "고급으로 돌아가기",
+  "Retour aux options avancées", "Zurück zu Erweitert", "Volver a Avanzado")
+X(G_STARTUP_GROUP, "启动与托盘", "啟動與系統匣", "Startup and tray", "起動とトレイ", "시작 및 트레이",
+  "Démarrage et zone de notification", "Start und Infobereich", "Inicio y bandeja")
+X(G_PINS_GROUP, "贴图", "貼圖", "Pinned images", "ピン留め画像", "고정 이미지",
+  "Images épinglées", "Angeheftete Bilder", "Imágenes fijadas")
+X(C_FILES_GROUP, "保存", "儲存", "Saving", "保存", "저장", "Enregistrement", "Speichern", "Guardado")
+X(SETTINGS_SAVE_FAILED, "无法保存设置。请确认配置文件可以写入。", "無法儲存設定。請確認設定檔可寫入。",
+  "Could not save settings. Check that the settings file is writable.",
+  "設定を保存できません。設定ファイルに書き込めるか確認してください。",
+  "설정을 저장할 수 없습니다. 설정 파일에 쓰기 가능한지 확인하세요.",
+  "Impossible d'enregistrer les préférences. Vérifiez que le fichier est accessible en écriture.",
+  "Einstellungen konnten nicht gespeichert werden. Prüfen Sie den Schreibzugriff auf die Datei.",
+  "No se pudieron guardar los ajustes. Comprueba que el archivo permite escritura.")
+X(H_CLEAR, "清除快捷键", "清除快速鍵", "Clear shortcut", "ショートカットを解除", "단축키 지우기",
+  "Effacer le raccourci", "Tastenkürzel löschen", "Borrar atajo")
+X(SC_MORE, "更多操作", "更多操作", "More actions", "その他の操作", "추가 작업", "Autres actions",
+  "Weitere Aktionen", "Más acciones")
+X(SC_TOOLBAR_FOCUS, "移动工具栏焦点", "移動工具列焦點", "Move toolbar focus", "ツールバーのフォーカスを移動",
+  "도구 모음 포커스 이동", "Déplacer le focus de la barre", "Fokus in der Werkzeugleiste", "Mover foco en la barra")
+X(SC_TOOLBAR_ACTIVATE, "执行焦点按钮", "執行焦點按鈕", "Activate focused button", "フォーカス中のボタンを実行",
+  "포커스에 있는 버튼 실행", "Activer le bouton ciblé", "Fokussierte Schaltfläche auslösen", "Activar botón enfocado")
+X(SC_PIN_EDIT, "编辑贴图", "編輯貼圖", "Edit pinned image", "ピン留め画像を編集", "고정 이미지 편집",
+  "Modifier l’image épinglée", "Angeheftetes Bild bearbeiten", "Editar imagen fijada")
+X(K_SPACE, "空格", "空白鍵", "Space", "Space", "Space", "Espace", "Leertaste", "Espacio")
+X(K_ENTER_SPACE, "Enter 或空格", "Enter 或空白鍵", "Enter or Space", "Enter または Space", "Enter 또는 Space",
+  "Entrée ou Espace", "Eingabe oder Leertaste", "Intro o Espacio")
+
+#include "pref_text.inc"
 
 #endif

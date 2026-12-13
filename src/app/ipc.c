@@ -1,26 +1,40 @@
 /* Client side of the WM_COPYDATA protocol: send cwd + argv, receive text + exit code. */
 #include "common.h"
 
-static Str *g_reply;
-static HWND g_daemon;
-static DWORD g_daemon_pid;
+typedef struct {
+    HWND daemon;
+    DWORD pid;
+    Str *reply;
+    bool wait;
+    int done; /* pending capture result plus one, or zero before it arrives */
+} Reply;
 
 static LRESULT CALLBACK reply_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
+    if (m == WM_NCCREATE)
+        SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((const CREATESTRUCTW *)lp)->lpCreateParams);
     if (m == WM_COPYDATA) {
+        Reply *reply = (Reply *)GetWindowLongPtrW(h, GWLP_USERDATA);
         const COPYDATASTRUCT *cd = (const COPYDATASTRUCT *)lp;
         DWORD pid = 0;
-        if (cd && (HWND)wp == g_daemon && IsWindow(g_daemon) &&
-            GetWindowThreadProcessId(g_daemon, &pid) && pid == g_daemon_pid &&
-            cd->dwData == IPC_REPLY && g_reply && cd->lpData && cd->cbData >= sizeof(WCHAR) &&
-            cd->cbData <= 256 * 1024 && cd->cbData % sizeof(WCHAR) == 0 &&
-            (ULONG_PTR)cd->lpData % __alignof(WCHAR) == 0) {
-            const WCHAR *t = cd->lpData;
-            int n = (int)(cd->cbData / sizeof(WCHAR));
-            while (n > 0 && !t[n - 1])
-                n--;
-            str_addn(g_reply, t, n);
+        if (!reply || (HWND)wp != reply->daemon ||
+            !GetWindowThreadProcessId(reply->daemon, &pid) || pid != reply->pid ||
+            !cd || !cd->lpData || cd->cbData < sizeof(WCHAR) || cd->cbData > IPC_MAX_BYTES ||
+            cd->cbData % sizeof(WCHAR) || (ULONG_PTR)cd->lpData % __alignof(WCHAR))
+            return FALSE;
+        const WCHAR *text = cd->lpData;
+        int n = (int)(cd->cbData / sizeof(WCHAR)) - 1;
+        if (text[n] || (int)wcslen(text) != n)
+            return FALSE;
+        if (cd->dwData == IPC_DONE) {
+            if (!reply->wait || reply->done || !n || text[0] < L'0' || text[0] >= L'0' + 256)
+                return FALSE;
+            reply->done = *text++ - L'0' + 1;
+            n--;
+        } else if (cd->dwData != IPC_REPLY || reply->done) {
+            return FALSE;
         }
+        str_addn(reply->reply, text, n);
         return TRUE;
     }
     return DefWindowProcW(h, m, wp, lp);
@@ -51,43 +65,91 @@ bool ipc_close(HWND w)
     return told;
 }
 
+/* The answer comes when the capture is over: messages are handled until it does, or until SnapRail is gone. Its
+ * process is waited for when it may be, else its window is looked for each second. */
+static int ipc_wait(Reply *reply, DWORD pid)
+{
+    HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    MSG m;
+    bool ending = false;
+    while (!reply->done && !ending) {
+        DWORD current = 0;
+        if (!GetWindowThreadProcessId(reply->daemon, &current) || current != pid)
+            break;
+        DWORD w = MsgWaitForMultipleObjects(p ? 1 : 0, &p, FALSE, p ? INFINITE : 1000, QS_ALLINPUT);
+        if (w == WAIT_FAILED)
+            break;
+        while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+            if (m.message == WM_QUIT) {
+                PostQuitMessage((int)m.wParam);
+                ending = true;
+                break;
+            }
+            DispatchMessageW(&m);
+        }
+        if (p && w == WAIT_OBJECT_0)
+            break;
+    }
+    if (p)
+        CloseHandle(p);
+    return reply->done ? reply->done - 1 : -2;
+}
+
 int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply)
 {
+    if (argc < 0 || argc > IPC_MAX_ARGS)
+        return -1;
+    /* The daemon may finish a capture during SendMessageTimeout's re-entrant
+     * dispatch. Accept its completion as soon as the reply window exists. */
+    DWORD pid = 0;
+    if (!GetWindowThreadProcessId(daemon, &pid))
+        return -1;
+    Reply state = {daemon, pid, reply,
+                   argc && arg_eq(argv[0], L"capture") && capture_option_index(argc, argv, L"--wait"), 0};
     HINSTANCE inst = GetModuleHandleW(NULL);
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = reply_proc;
     wc.hInstance = inst;
     wc.lpszClassName = L"SnapRail.reply";
     RegisterClassW(&wc); /* fails harmlessly when already registered */
-    HWND rw = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
-    /* Keep UIPI enabled; clients are expected to run at the daemon's integrity level. */
-
+    HWND rw = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, &state);
+    if (!rw)
+        return -1;
     Str req = {0};
     WCHAR cwd[MAX_PATH * 2];
     DWORD n = GetCurrentDirectoryW(COUNTOF(cwd), cwd);
-    str_add(&req, n && n < COUNTOF(cwd) ? cwd : L"");
+    int length = n && n < COUNTOF(cwd) ? (int)n : 0;
+    bool has_cwd = length != 0;
+    int code = -1;
+    str_addn(&req, cwd, length);
+    if (req.n != length)
+        goto done;
+    int path_arg = command_path_arg(argc, argv);
+    WCHAR full[MAX_PATH * 2];
+    const WCHAR *file = path_arg ? caller_path(argv[path_arg], has_cwd, full, COUNTOF(full)) : NULL;
+    if (path_arg && !file)
+        goto done;
     for (int i = 0; i < argc; i++) {
+        const WCHAR *arg = file && i == path_arg ? file : argv[i];
+        size_t characters = wcslen(arg);
+        if (wcschr(arg, IPC_SEP) || characters + (size_t)length + 2 > IPC_MAX_BYTES / sizeof(WCHAR))
+            goto done;
+        length += (int)characters + 1;
         WCHAR sep = IPC_SEP;
         str_addn(&req, &sep, 1);
-        str_add(&req, argv[i]);
+        str_addn(&req, arg, (int)characters);
+        if (req.n != length)
+            goto done;
     }
     COPYDATASTRUCT cd = {IPC_REQ, (DWORD)((req.n + 1) * sizeof(WCHAR)), req.p ? req.p : (WCHAR *)L""};
 
-    DWORD pid = 0;
-    GetWindowThreadProcessId(daemon, &pid);
     AllowSetForegroundWindow(pid); /* so the capture overlay may take focus */
-    g_daemon = daemon;
-    g_daemon_pid = pid;
-    g_reply = reply;
     DWORD_PTR res = 0;
     LRESULT ok = SendMessageTimeoutW(daemon, WM_COPYDATA, (WPARAM)rw, (LPARAM)&cd, SMTO_ABORTIFHUNG, 60000, &res);
-    g_reply = NULL;
-    g_daemon = NULL;
-    g_daemon_pid = 0;
-    if (rw)
-        DestroyWindow(rw);
+    code = !ok || res < IPC_BASE || res > IPC_BASE + (state.wait ? 256 : 255) ? -1
+             : res < IPC_PENDING ? (int)(res - IPC_BASE) : ipc_wait(&state, pid);
+done:
+    DestroyWindow(rw);
     str_free(&req);
-    if (!ok || res < IPC_BASE || res > IPC_BASE + 255)
-        return -1;
-    return (int)(res - IPC_BASE);
+    return code;
 }
