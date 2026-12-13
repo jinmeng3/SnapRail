@@ -176,7 +176,7 @@ def build_patch(
     )
     subprocess.run(
         [
-            "gcc", "-Isrc", "-Isrc/app", "-Ires", "-I", str(work), "-std=c11", "-Os", "-Wall", "-Wextra",
+            "gcc", "-Isrc", "-Isrc/app", "-Isrc/overlay", "-Ires", "-I", str(work), "-std=c11", "-Os", "-Wall", "-Wextra",
             "-Wno-unused-parameter", "-Wno-missing-field-initializers", "-D_WIN32_WINNT=0x0A00", "-DWINVER=0x0A00",
             "-fno-math-errno", "-ffunction-sections", "-fdata-sections", "-fno-ident", "-DSETUP_FORMULA_RESOURCES",
             "-DSETUP_PATCH", "-DSETUP", "-Wl,--subsystem,windows", "-o", str(exe_tmp), "src/start.S",
