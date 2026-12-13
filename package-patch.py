@@ -180,7 +180,7 @@ def build_patch(
             "-Wno-unused-parameter", "-Wno-missing-field-initializers", "-D_WIN32_WINNT=0x0A00", "-DWINVER=0x0A00",
             "-fno-math-errno", "-ffunction-sections", "-fdata-sections", "-fno-ident", "-DSETUP_FORMULA_RESOURCES",
             "-DSETUP_PATCH", "-DSETUP", "-Wl,--subsystem,windows", "-o", str(exe_tmp), "src/start.S",
-            "src/app/setup.c", "src/app/util.c", "src/app/lang.c", "src/app/crt.c", str(res_file), "-nostdlib",
+            "src/app/setup.c", "src/app/util.c", "src/app/lang.c", "src/app/crt.c", "src/ini.c", str(res_file), "-nostdlib",
             "-nostartfiles", "-e", "start", "-s", "-Wl,--gc-sections", "-Wl,--nxcompat", "-Wl,--dynamicbase",
             "-Wl,--high-entropy-va", "-lkernel32", "-luser32", "-lgdi32", "-lole32", "-lshell32", "-lshlwapi",
             "-luuid", "-lversion", "-lgcc",
