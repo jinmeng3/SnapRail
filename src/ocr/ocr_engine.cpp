@@ -164,15 +164,48 @@ std::vector<ppocrv6_det::box> detect(Context &ctx, const uint8_t *pixels, int w,
         input_channels = 3;
         input_bgra = false;
     }
-    auto boxes = ppocrv6_det::detect_raw(ctx.detector.get(), input, rw, rh, input_channels, 0.2f, input_bgra);
+    const int detect_w = std::max(rw, 64), detect_h = std::max(rh, 64);
+    const int pad_x = (detect_w - rw) / 2, pad_y = (detect_h - rh) / 2;
+    std::vector<uint8_t> padded;
+    if (pad_x || pad_y) {
+        padded.resize(static_cast<size_t>(detect_w) * detect_h * input_channels);
+        for (int y = 0; y < detect_h; ++y) {
+            const int source_y = std::clamp(y - pad_y, 0, rh - 1);
+            for (int x = 0; x < detect_w; ++x) {
+                const int source_x = std::clamp(x - pad_x, 0, rw - 1);
+                std::memcpy(padded.data() + (static_cast<size_t>(y) * detect_w + x) * input_channels,
+                            input + (static_cast<size_t>(source_y) * rw + source_x) * input_channels,
+                            input_channels);
+            }
+        }
+        input = padded.data();
+    }
+    auto boxes = ppocrv6_det::detect_raw(ctx.detector.get(), input, detect_w, detect_h, input_channels, 0.2f, input_bgra);
     const float sx = float(w) / rw, sy = float(h) / rh;
     for (auto &b : boxes) {
-        b.x *= sx; b.w *= sx;
-        b.y *= sy; b.h *= sy;
+        b.x = (b.x - pad_x) * sx; b.w *= sx;
+        b.y = (b.y - pad_y) * sy; b.h *= sy;
         for (int i = 0; i < 4; ++i) {
-            b.qx[i] *= sx;
-            b.qy[i] *= sy;
+            b.qx[i] = (b.qx[i] - pad_x) * sx;
+            b.qy[i] = (b.qy[i] - pad_y) * sy;
+            if (pad_x || pad_y) {
+                b.qx[i] = std::clamp(b.qx[i], 0.0f, float(w - 1));
+                b.qy[i] = std::clamp(b.qy[i], 0.0f, float(h - 1));
+            }
         }
+        if (pad_x || pad_y) {
+            const float right = std::clamp(b.x + b.w, 0.0f, float(w - 1));
+            const float bottom = std::clamp(b.y + b.h, 0.0f, float(h - 1));
+            b.x = std::clamp(b.x, 0.0f, float(w - 1));
+            b.y = std::clamp(b.y, 0.0f, float(h - 1));
+            b.w = right - b.x;
+            b.h = bottom - b.y;
+        }
+    }
+    if (pad_x || pad_y) {
+        boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const auto &b) {
+            return b.w <= 0.0f || b.h <= 0.0f;
+        }), boxes.end());
     }
     return boxes;
 }
