@@ -472,6 +472,9 @@ X(ST_DXGI,
 X(ST_DXGI_STARTING,
   "DXGI 初始化中", "DXGI 初始化中", "DXGI starting", "DXGI 初期化中", "DXGI 초기화 중", "DXGI démarre",
   "DXGI startet", "Iniciando DXGI")
+X(ST_DXGI_IDLE,
+  "DXGI 空闲休眠", "DXGI 閒置休眠", "DXGI idle", "DXGI 待機中", "DXGI 대기 중", "DXGI en veille",
+  "DXGI im Ruhezustand", "DXGI en reposo")
 X(ST_PINS, "贴图数量", "貼圖數量", "Pins", "ピンの数", "고정 이미지 수", "Épingles", "Pins", "Fijadas")
 X(ST_LAST,
   "上次截图", "上次截圖", "Last capture", "前回", "마지막 캡처", "Dernière fois", "Letzte Aufnahme",

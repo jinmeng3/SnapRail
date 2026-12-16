@@ -238,6 +238,7 @@ bool shot_gdi_read(Img *img, int x, int y, DWORD operation)
 
 bool shot_grab_live(Img *img, int x, int y, DWORD operation)
 {
+    capture_gpu_use();
     RECT area = {x, y, x + img->w, y + img->h};
     if (shot_has_hdr(&area)) {
         Shot shot;

@@ -67,6 +67,9 @@ int shot_tile_at(const Shot *sh, int x, int y);                   /* nearest til
 void gpu_start(HWND notify);   /* build DXGI state on a worker thread -> WM_APP_GPU_READY */
 void gpu_ready(void *state);   /* handle WM_APP_GPU_READY */
 void gpu_stop(void);           /* release everything, use GDI only */
+bool gpu_suspend(void);        /* release idle DXGI resources when no build is running */
+void gpu_wake(void);           /* rebuild a suspended backend before a capture */
+void capture_gpu_use(void);    /* wake if needed and postpone the daemon's idle release */
 void gpu_display_changed(void);
 bool gpu_enabled(void);
-const WCHAR *shot_backend(void); /* "dxgi", "gdi" or "starting" */
+const WCHAR *shot_backend(void); /* "dxgi", "gdi", "starting" or "idle" */

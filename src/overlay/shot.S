@@ -145,10 +145,13 @@
 #define G_BUILDING 169
 #define G_REBUILD 170
 #define G_REGISTERED 171                /* the poke window class */
+#define G_SLEEPING 172
 #define H_DX 176                        /* Dup[16]: frames held after shot_take_gpu with a callback */
 #define H_N (H_DX + SHOT_MAX_TILES * DUP_BYTES)
 #define H_ON (H_N + 4)
-#define G_BYTES (H_ON + 4)
+#define G_DXGI (H_ON + 4)               /* owned module handles */
+#define G_D3D (G_DXGI + 8)
+#define G_BYTES (G_D3D + 8)
 
         .section .bss$shot,"bw"
         .balign 16
@@ -182,6 +185,7 @@ w_gdi:
         /* L"dxgi" */
 w_dxgi_name:
         .short 0x0064, 0x0078, 0x0067, 0x0069, 0x0000
+w_idle: .short 0x0069, 0x0064, 0x006c, 0x0065, 0x0000 /* L"idle" */
         /* L"starting" */
 w_starting:
         .short 0x0073, 0x0074, 0x0061, 0x0072, 0x0074, 0x0069, 0x006E, 0x0067, 0x0000
@@ -268,7 +272,7 @@ SFUNC gpu_state_free
         ret
 ENDF
 
-/* Only the build worker loads graphics DLLs; startup can enter its message loop meanwhile. */
+/* Load on the startup worker, or on demand after idle release. */
 SFUNC gpu_load
         PUSHREG rbx
         PUSHREG rsi
@@ -305,6 +309,8 @@ SFUNC gpu_load
         mov qword ptr [rip + g_shot + G_CREATE_DEVICE], rax
         mov rax, qword ptr [rsp + 32]
         mov qword ptr [rip + g_shot + G_CREATE_FACTORY], rax
+        mov qword ptr [rip + g_shot + G_DXGI], rbx
+        mov qword ptr [rip + g_shot + G_D3D], rsi
         mov eax, 1
         jmp .Lgl_ret
 .Lgl_fail:
@@ -324,9 +330,7 @@ SFUNC gpu_load
         ret
 ENDF
 
-/* DWORD WINAPI gpu_build(void *): the worker thread. One D3D11 device per adapter
- * with a usable output (attached, not rotated); posts the state
- * to the notify window (freed if that fails). */
+/* Build one D3D11 device per adapter with an attached, usable output. */
 #define GB_F 80                         /* IDXGIFactory1 * */
 #define GB_AD 88                        /* IDXGIAdapter1 * */
 #define GB_O 96                         /* IDXGIOutput * */
@@ -336,7 +340,7 @@ ENDF
 #define GB_CTX 128
 #define GB_D 136                        /* DXGI_OUTPUT_DESC */
 #define GB_FRAME 232
-SFUNC gpu_build
+SFUNC gpu_create
         PUSHREG rbx
         PUSHREG rsi
         PUSHREG rdi
@@ -346,17 +350,17 @@ SFUNC gpu_build
         xor ebx, ebx
         call gpu_load
         test eax, eax
-        jz .Lgb_post
+        jz .Lgb_complete
         mov ecx, GS_BYTES
         call mem_alloc
         mov rbx, rax                    /* st */
         test rax, rax
-        jz .Lgb_post
+        jz .Lgb_complete
         lea rcx, [rip + iid_factory1]
         lea rdx, [rsp + GB_F]
         call qword ptr [rip + g_shot + G_CREATE_FACTORY]
         test eax, eax
-        js .Lgb_post
+        js .Lgb_complete
         xor esi, esi                    /* adapter index */
 .Lgb_adapter:
         mov rcx, qword ptr [rsp + GB_F]
@@ -462,17 +466,34 @@ SFUNC gpu_build
 .Lgb_adapters_done:
         mov rcx, qword ptr [rsp + GB_F]
         COM V_Release
-.Lgb_post:
-        mov r13, qword ptr [rip + g_shot + G_NOTIFY]
-        mov rcx, r13
-        lea rdx, [rsp + GB_F]           /* the factory has been released: reuse its slot for the PID */
+.Lgb_complete:
+        mov rax, rbx
+        add rsp, GB_FRAME
+        pop r13
+        pop rdi
+        pop rsi
+        pop rbx
+        ret
+ENDF
+
+/* Worker handoff keeps early startup and display recovery asynchronous. */
+SFUNC gpu_build
+        PUSHREG rbx
+        PUSHREG rsi
+        ALLOC 40
+        ENDPROLOG
+        call gpu_create
+        mov rbx, rax
+        mov rsi, qword ptr [rip + g_shot + G_NOTIFY]
+        mov rcx, rsi
+        lea rdx, [rsp + 32]
         API GetWindowThreadProcessId
         test eax, eax
         jz .Lgb_undelivered
         API GetCurrentProcessId
-        cmp eax, dword ptr [rsp + GB_F]
+        cmp eax, dword ptr [rsp + 32]
         jne .Lgb_undelivered           /* a raw pointer never leaves this process */
-        mov rcx, r13
+        mov rcx, rsi
         mov edx, WM_APP_GPU_READY
         xor r8d, r8d
         mov r9, rbx
@@ -481,7 +502,7 @@ SFUNC gpu_build
         jnz .Lgb_ret
         /* A sent notification does not need a slot in the posted-message queue.
          * It is asynchronous across threads and carries the same ownership. */
-        mov rcx, r13
+        mov rcx, rsi
         mov edx, WM_APP_GPU_READY
         xor r8d, r8d
         mov r9, rbx
@@ -495,9 +516,7 @@ SFUNC gpu_build
         xchg byte ptr [rip + g_shot + G_BUILDING], al /* no notification will clear it */
 .Lgb_ret:
         xor eax, eax
-        add rsp, GB_FRAME
-        pop r13
-        pop rdi
+        add rsp, 40
         pop rsi
         pop rbx
         ret
@@ -534,6 +553,7 @@ FUNC gpu_start
         mov qword ptr [rip + g_shot + G_NOTIFY], rcx
         /* DLL resolution and device creation both run on the existing worker. */
         mov byte ptr [rip + g_shot + G_ENABLED], 1
+        mov byte ptr [rip + g_shot + G_SLEEPING], 0
         cmp byte ptr [rip + g_shot + G_BUILDING], 0
         je .Lgs_spawn
         mov byte ptr [rip + g_shot + G_REBUILD], 1
@@ -578,21 +598,77 @@ FUNC gpu_ready
         ret
 ENDF
 
-/* void gpu_stop(void): release everything, GDI only */
-FUNC gpu_stop
-        ALLOC 40
+SFUNC gpu_drop
+        PUSHREG rbx
+        ALLOC 32
         ENDPROLOG
-        mov byte ptr [rip + g_shot + G_ENABLED], 0
-        mov byte ptr [rip + g_shot + G_REBUILD], 0
+        mov rbx, qword ptr [rip + g_shot + G_ST]
+        mov qword ptr [rip + g_shot + G_ST], 0
         mov rax, qword ptr [rip + g_shot + G_ON_READY]
         test rax, rax                   /* the presentation drops its device first */
         jz 1f
         call rax
 1:      call held_drop
-        mov rcx, qword ptr [rip + g_shot + G_ST]
+        mov rcx, rbx
         call gpu_state_free
-        mov qword ptr [rip + g_shot + G_ST], 0
+        add rsp, 32
+        pop rbx
+        ret
+ENDF
+
+/* void gpu_stop(void): disable DXGI even if a worker is still building it. */
+FUNC gpu_stop
+        ENDPROLOG
+        mov byte ptr [rip + g_shot + G_ENABLED], 0
+        mov byte ptr [rip + g_shot + G_REBUILD], 0
+        mov byte ptr [rip + g_shot + G_SLEEPING], 0
+        jmp gpu_drop
+ENDF
+
+/* bool gpu_suspend(void): the daemon only calls this outside a capture. */
+FUNC gpu_suspend
+        ALLOC 40
+        ENDPROLOG
+        xor eax, eax
+        cmp byte ptr [rip + g_shot + G_BUILDING], 0
+        jne .Lgsl_ret                   /* the worker still owns the DLL entry points */
+        mov byte ptr [rip + g_shot + G_SLEEPING], 1
+        call gpu_drop
+        mov qword ptr [rip + g_shot + G_CREATE_DEVICE], 0
+        mov qword ptr [rip + g_shot + G_CREATE_FACTORY], 0
+        mov rcx, qword ptr [rip + g_shot + G_D3D]
+        mov qword ptr [rip + g_shot + G_D3D], 0
+        test rcx, rcx
+        jz 1f
+        API FreeLibrary
+1:      mov rcx, qword ptr [rip + g_shot + G_DXGI]
+        mov qword ptr [rip + g_shot + G_DXGI], 0
+        test rcx, rcx
+        jz 2f
+        API FreeLibrary
+2:      mov eax, 1
+.Lgsl_ret:
         add rsp, 40
+        ret
+ENDF
+
+/* Wake before choosing the capture path so the first frame can use DXGI. */
+FUNC gpu_wake
+        ALLOC 40
+        ENDPROLOG
+        cmp byte ptr [rip + g_shot + G_SLEEPING], 0
+        je 1f
+        mov byte ptr [rip + g_shot + G_SLEEPING], 0
+        call gpu_create
+        mov qword ptr [rip + g_shot + G_ST], rax
+        test rax, rax
+        jz .Lgw_retry
+        cmp dword ptr [rax + GS_NOUT], 0
+        jne 1f
+.Lgw_retry:
+        /* This capture falls back to GDI while the worker retries once. */
+        call gpu_spawn
+1:      add rsp, 40
         ret
 ENDF
 
@@ -629,6 +705,8 @@ FUNC gpu_display_changed
         ENDPROLOG
         cmp byte ptr [rip + g_shot + G_ENABLED], 0
         je 1f
+        cmp byte ptr [rip + g_shot + G_SLEEPING], 0
+        jne 1f                          /* the next capture enumerates the new outputs */
         cmp byte ptr [rip + g_shot + G_BUILDING], 0
         je gpu_spawn
         mov byte ptr [rip + g_shot + G_REBUILD], 1
@@ -679,12 +757,17 @@ FUNC gpu_enabled
         ret
 ENDF
 
-/* const WCHAR *shot_backend(void): "dxgi", "gdi" or "starting" */
+/* const WCHAR *shot_backend(void): "dxgi", "gdi", "starting" or "idle" */
 FUNC shot_backend
         ENDPROLOG
         lea rax, [rip + w_gdi]
         cmp byte ptr [rip + g_shot + G_ENABLED], 0
         je 1f
+        cmp byte ptr [rip + g_shot + G_SLEEPING], 0
+        je 3f
+        lea rax, [rip + w_idle]
+        ret
+3:
         mov rcx, qword ptr [rip + g_shot + G_ST]
         test rcx, rcx
         jz 2f
@@ -1487,6 +1570,7 @@ SFUNC take
         call held_drop
         call now_ms
         movsd qword ptr [rsp + TK_T0], xmm0
+        call capture_gpu_use
         mov rdi, rbx
         xor eax, eax
         mov ecx, SHOT_BYTES

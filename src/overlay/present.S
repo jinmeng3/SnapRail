@@ -101,7 +101,8 @@
 #define P_LAB_CW 736                    /* cached clip size for PART_LABEL */
 #define P_LAB_CH 740
 #define P_CUR 744                       /* the surface being drawn */
-#define P_BYTES 752
+#define P_MODULE 752                    /* owned dcomp.dll reference */
+#define P_BYTES 760
 
         .section .bss$present,"bw"
         .balign 16
@@ -402,7 +403,7 @@ FUNC pr_setup
         lea rdx, [rsp + PS_CTX]
         call shot_gpu
         test al, al
-        jz .Lps_fail
+        jz .Lps_no_gpu
         cmp qword ptr [rip + g_pr + P_DC], 0
         je .Lps_build
         cmp byte ptr [rip + g_pr + P_FAILED], 0
@@ -429,11 +430,10 @@ FUNC pr_setup
         lea rdx, [rip + a_dcomp_create]
         API GetProcAddress
         mov qword ptr [rip + g_pr + P_CREATE], rax
-        test rax, rax
-        jnz .Lps_have_create
         mov rcx, qword ptr [rsp + PS_XD]
-        API FreeLibrary
-        jmp .Lps_false
+        test rax, rax
+        jz .Lps_unload_module
+        mov qword ptr [rip + g_pr + P_MODULE], rcx
 .Lps_have_create:
         mov qword ptr [rsp + PS_XD], 0
         mov rcx, qword ptr [rsp + PS_DEV]
@@ -559,6 +559,16 @@ FUNC pr_setup
         js .Lps_fail
         mov eax, 1
         jmp .Lps_ret
+.Lps_no_gpu:
+        call release_all
+        mov qword ptr [rip + g_pr + P_CREATE], 0
+        mov rcx, qword ptr [rip + g_pr + P_MODULE]
+        mov qword ptr [rip + g_pr + P_MODULE], 0
+        test rcx, rcx
+        jz .Lps_false
+.Lps_unload_module:
+        API FreeLibrary
+        jmp .Lps_false
 .Lps_fail:
         call release_all
 .Lps_false:

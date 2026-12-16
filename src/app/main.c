@@ -37,6 +37,8 @@
 #define TIMER_UPDATE 2
 #define TIMER_THEME 3 /* a theme that changed during a capture waits for its end */
 #define TIMER_FRONT 4 /* the window in front, looked at again (front_check) */
+#define TIMER_GPU_IDLE 5
+#define GPU_IDLE_MS 30000
 #define UPDATE_FIRST_MS (60 * 1000)           /* first check a minute after start */
 #define UPDATE_EVERY_MS (24 * 60 * 60 * 1000) /* then once a day */
 
@@ -548,7 +550,14 @@ static void status_text(Str *out)
     }
     const WCHAR *b = shot_backend();
     add_label(out, T(ST_BACKEND));
-    str_addf(out, L"%s\n", !lstrcmpW(b, L"dxgi") ? T(ST_DXGI) : !lstrcmpW(b, L"starting") ? T(ST_DXGI_STARTING) : L"GDI");
+    const WCHAR *name = L"GDI";
+    if (!lstrcmpW(b, L"dxgi"))
+        name = T(ST_DXGI);
+    else if (!lstrcmpW(b, L"starting"))
+        name = T(ST_DXGI_STARTING);
+    else if (!lstrcmpW(b, L"idle"))
+        name = T(ST_DXGI_IDLE);
+    str_addf(out, L"%s\n", name);
     add_label(out, T(ST_PINS));
     str_addf(out, L"%d\n", pin_count());
     OvTiming t;
@@ -568,8 +577,11 @@ static void status_json(Str *out)
 {
     static const WCHAR *keys[HK_COUNT] = {NULL,      L"capture",     L"copy",   L"quick", L"pin",
                                           L"toggle_pins", L"picker", L"record", L"ocr", L"ocr_copy", L"window", L"long"};
-    str_addf(out, L"{\"running\":true,\"version\":\"%s\",\"pid\":%lu,\"backend\":\"%s\",\"capturing\":%s,\"pins\":%d,",
-             SNAPRAIL_VERSION, GetCurrentProcessId(), shot_backend(), ov_active() ? L"true" : L"false", pin_count());
+    const WCHAR *backend = shot_backend();
+    bool gpu_idle = !lstrcmpW(backend, L"idle");
+    str_addf(out, L"{\"running\":true,\"version\":\"%s\",\"pid\":%lu,\"backend\":\"%s\",\"gpu_idle\":%s,\"capturing\":%s,\"pins\":%d,",
+             SNAPRAIL_VERSION, GetCurrentProcessId(), gpu_idle ? L"dxgi" : backend, gpu_idle ? L"true" : L"false",
+             ov_active() ? L"true" : L"false", pin_count());
     str_add(out, L"\"hotkeys\":{");
     for (int id = 1; id < HK_COUNT; id++)
         str_addf(out, L"%s\"%s\":{\"key\":\"%s\",\"ok\":%s}", id > 1 ? L"," : L"", keys[id], D.hk[id].text,
@@ -805,6 +817,23 @@ static HWND tray_recorder(void);
 bool picker_live;
 BYTE picker_feedback;
 static WCHAR picked_value[40];
+static ULONGLONG gpu_last_use;
+static bool gpu_idle_timer;
+
+static void gpu_idle_arm(void)
+{
+    if (D.once || !gpu_enabled())
+        return;
+    gpu_last_use = GetTickCount64();
+    if (!gpu_idle_timer)
+        gpu_idle_timer = SetTimer(D.hwnd, TIMER_GPU_IDLE, GPU_IDLE_MS, NULL) != 0;
+}
+
+void capture_gpu_use(void)
+{
+    gpu_wake();
+    gpu_idle_arm();
+}
 static void apply_config(const Config *in)
 {
     Config one;
@@ -824,10 +853,14 @@ static void apply_config(const Config *in)
     hotkeys_configure(c);
     pin_top_all(c->pin_top);
     pin_rack_bottom(c->rack_bottom);
-    if (c->gdi && gpu_enabled())
+    if (c->gdi && gpu_enabled()) {
+        KillTimer(D.hwnd, TIMER_GPU_IDLE);
+        gpu_idle_timer = false;
         gpu_stop();
-    else if (!c->gdi && !gpu_enabled())
+    } else if (!c->gdi && !gpu_enabled()) {
         gpu_start(D.hwnd);
+        gpu_idle_arm();
+    }
     if (c->tray)
         tray_add();
     else
@@ -3382,6 +3415,16 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             SetTimer(h, TIMER_UPDATE, UPDATE_EVERY_MS, NULL);
             if (D.cfg.auto_update && D.cfg.tray)
                 run_helper(L" --update-check", true);
+        } else if (wp == TIMER_GPU_IDLE && gpu_idle_timer) {
+            ULONGLONG elapsed = GetTickCount64() - gpu_last_use;
+            if (elapsed < GPU_IDLE_MS) {
+                SetTimer(h, TIMER_GPU_IDLE, (UINT)(GPU_IDLE_MS - elapsed), NULL);
+            } else if (ov_active() || !gpu_suspend()) {
+                SetTimer(h, TIMER_GPU_IDLE, GPU_IDLE_MS, NULL);
+            } else {
+                KillTimer(h, TIMER_GPU_IDLE);
+                gpu_idle_timer = false;
+            }
         } else if (wp == TIMER_THEME) {
             theme_apply();
         } else if (wp == TIMER_FRONT) {
@@ -3404,6 +3447,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         also_failed();
         return 0;
     case WM_APP_CAPTURE_END: /* what the capture began in the message that closed it is done (0), or something else (1) */
+        gpu_idle_arm();
         if (K.phase == CAP_CLOSED && !wp)
             capture_end(K.how);
         if (D.once && !once_busy()) /* a once process: nothing is left */
@@ -3454,6 +3498,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return ipc_handle(h, (HWND)wp, (const COPYDATASTRUCT *)lp);
     case WM_APP_GPU_READY:
         gpu_ready((void *)lp);
+        gpu_idle_arm();
         return 0;
     case WM_APP_PRESENT_LOST:
         if (!D.asking)

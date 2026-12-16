@@ -928,6 +928,7 @@ FUNC ov_begin_ex
 .Lbg_clock:
         call now_ms
         movsd qword ptr [rsp + BG_T0], xmm0
+        call capture_gpu_use
         mov ecx, W_SM_XVIRTUALSCREEN
         API GetSystemMetrics
         mov r12d, eax
