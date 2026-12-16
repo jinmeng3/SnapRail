@@ -96,9 +96,9 @@ BEGIN
       VALUE "FileDescription", "SnapRail setup"
       VALUE "OriginalFilename", "SnapRail_setup_full_amd64.exe"
 #endif
-      VALUE "FileVersion", "1.5.2.3"
+      VALUE "FileVersion", "1.5.2.4"
       VALUE "ProductName", "SnapRail"
-      VALUE "ProductVersion", "1.5.2.3"
+      VALUE "ProductVersion", "1.5.2.4"
       VALUE "LegalCopyright", "MIT License"
     END
   END

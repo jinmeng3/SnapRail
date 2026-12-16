@@ -166,19 +166,15 @@ std::vector<ppocrv6_det::box> detect(Context &ctx, const uint8_t *pixels, int w,
     }
     const int detect_w = std::max(rw, 64), detect_h = std::max(rh, 64);
     const int pad_x = (detect_w - rw) / 2, pad_y = (detect_h - rh) / 2;
-    std::vector<uint8_t> padded;
     if (pad_x || pad_y) {
-        padded.resize(static_cast<size_t>(detect_w) * detect_h * input_channels);
         for (int y = 0; y < detect_h; ++y) {
             const int source_y = std::clamp(y - pad_y, 0, rh - 1);
             for (int x = 0; x < detect_w; ++x) {
                 const int source_x = std::clamp(x - pad_x, 0, rw - 1);
-                std::memcpy(padded.data() + (static_cast<size_t>(y) * detect_w + x) * input_channels,
                             input + (static_cast<size_t>(source_y) * rw + source_x) * input_channels,
                             input_channels);
             }
         }
-        input = padded.data();
     }
     auto boxes = ppocrv6_det::detect_raw(ctx.detector.get(), input, detect_w, detect_h, input_channels, 0.2f, input_bgra);
     const float sx = float(w) / rw, sy = float(h) / rh;
