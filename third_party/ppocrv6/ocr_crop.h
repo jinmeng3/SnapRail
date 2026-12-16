@@ -31,14 +31,10 @@ struct prepare_options {
 std::vector<uint8_t> extract(const uint8_t * pixels, int width, int height, int channels, int x, int y, int crop_w,
                              int crop_h, int padding, int * out_width, int * out_height);
 
-// Rectify a quadrilateral (TL, TR, BR, BL; arbitrary point order is accepted).
-// Retaining the polygon is essential for skewed and rotated text lines.
-// The default preserves the historical bilinear corner-position warp and
-// nearest-neighbor sampling. CRISPEMBED_OCR_CROP_PROJECTIVE=1 selects a true
-// homography with bilinear pixel sampling, validates a convex nondegenerate
-// quad, and bounds the output to 32768 per axis / 64M pixels. That path accepts
-// 1/3/4 channels and returns an empty buffer for invalid geometry/allocation.
-// Padding replicates the quad's edges; this is a crop, not automatic detection.
+// PaddleOCR get_rotate_crop_image equivalent: perspective transform, cubic
+// interpolation, replicated borders, and 90-degree rotation for tall crops.
+// Accepts arbitrary convex point order and bounds output to 32768 per axis / 64M
+// pixels. Padding is retained in the signature for existing callers but ignored.
 std::vector<uint8_t> extract_quad(const uint8_t * pixels, int width, int height, int channels, const float qx[4],
                                   const float qy[4], int padding, int * out_width, int * out_height);
 
@@ -56,8 +52,9 @@ std::vector<uint8_t> extract_quad_projective_ordered(const uint8_t * pixels, int
 std::vector<uint8_t> prepare(const uint8_t * pixels, int width, int height, int channels,
                              const prepare_options & options, int * out_width, int * out_height, int * out_channels);
 
-// Apply the existing classical 0°/180° text-line check in place. Returns true
-// when a 180° rotation was applied.
+// Apply the optional classical 0°/180° text-line check in place. Returns true
+// when a 180° rotation was applied. PaddleOCR's detector-backed engine uses the
+// explicit 90° tall-crop rule in extract_quad instead.
 bool orient_180_rgb(std::vector<uint8_t> & pixels, int width, int height);
 bool orient_180_gray(std::vector<uint8_t> & pixels, int width, int height);
 void rotate_180_rgb(std::vector<uint8_t> & pixels, int width, int height);

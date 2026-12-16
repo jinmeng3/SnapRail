@@ -1,6 +1,7 @@
 #include "ocr_preprocess.h"
 
 #include <algorithm>
+#include <cmath>
 #include <emmintrin.h>
 #if defined(__FMA__)
 #include <immintrin.h>
@@ -69,7 +70,7 @@ static void resize_rgb_impl(std::uint8_t *dst, const std::uint8_t *src, int widt
                 const __m128 a = interpolate(tl, inverse, tr, fraction);
                 const __m128 b = interpolate(bl, inverse, br, fraction);
                 const __m128 value = _mm_min_ps(maximum, _mm_max_ps(zero, interpolate(a, inverse_y, b, weight_y)));
-                __m128i bytes = _mm_cvttps_epi32(value);
+                __m128i bytes = _mm_cvtps_epi32(value);
                 out[3 * x + channel] = static_cast<std::uint8_t>(_mm_cvtsi128_si32(bytes));
                 bytes = _mm_srli_si128(bytes, 4);
                 out[3 * (x + 1) + channel] = static_cast<std::uint8_t>(_mm_cvtsi128_si32(bytes));
@@ -87,7 +88,8 @@ static void resize_rgb_impl(std::uint8_t *dst, const std::uint8_t *src, int widt
                 const int right = column.right / 3 * source_channels + src_channel;
                 const float a = top[left] * column.inverse + top[right] * column.fraction;
                 const float b = bottom[left] * column.inverse + bottom[right] * column.fraction;
-                out[3 * x + channel] = static_cast<std::uint8_t>(std::clamp(a * (1 - wy) + b * wy, 0.0f, 255.0f));
+                out[3 * x + channel] = static_cast<std::uint8_t>(
+                    std::clamp(std::nearbyint(a * (1 - wy) + b * wy), 0.0f, 255.0f));
             }
         }
     }

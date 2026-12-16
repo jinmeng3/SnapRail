@@ -909,61 +909,6 @@ static float score_polygon(const float * prob_map, int map_w, int map_h,
     return count > 0 ? sum / count : 0;
 }
 
-// Estimate the long axis before projecting pixels. Upright and near-square regions
-// keep the ordinary component box without tracing a contour.
-static bool slanted_rect(const float *prob, const int *labels, int stride, int label,
-                         int x0, int y0, int x1, int y1, double mx, double my,
-                         double cxx, double cxy, double cyy, min_rect &rect, float &score) {
-    const double diff = cxx - cyy;
-    const double disc = std::hypot(diff, 2.0 * cxy);
-    const double major = (cxx + cyy + disc) * 0.5;
-    const double minor = (cxx + cyy - disc) * 0.5;
-    if (major <= 4.0 * std::max(minor, 0.25)) return false;
-    const double vx = diff >= 0.0 ? major - cyy : cxy;
-    const double vy = diff >= 0.0 ? cxy : major - cxx;
-    const double length = std::hypot(vx, vy);
-    if (length <= 1e-6) return false;
-    const double sign = vx < 0.0 ? -1.0 : 1.0;
-    const float ux = float(sign * vx / length), uy = float(sign * vy / length);
-    if (std::abs(uy) <= 0.05f || ux <= 0.5f) return false;
-
-    float umin = 1e30f, umax = -umin, vmin = umin, vmax = -umin;
-    for (int y = y0; y <= y1; ++y) {
-        const float dy = float(y - my);
-        for (int x = x0; x <= x1; ++x) {
-            if (labels[x + y * stride] != label) continue;
-            const float dx = float(x - mx);
-            const float u = dx * ux + dy * uy, v = -dx * uy + dy * ux;
-            umin = std::min(umin, u);
-            umax = std::max(umax, u);
-            vmin = std::min(vmin, v);
-            vmax = std::max(vmax, v);
-        }
-    }
-    const float w = umax - umin, h = vmax - vmin;
-    if (w <= 1.3f * h || h < 2.0f) return false;
-
-    float sum = 0.0f;
-    int count = 0;
-    for (int y = y0; y <= y1; ++y) {
-        const float dy = float(y - my);
-        for (int x = x0; x <= x1; ++x) {
-            const float dx = float(x - mx);
-            const float u = dx * ux + dy * uy, v = -dx * uy + dy * ux;
-            if (u >= umin && u <= umax && v >= vmin && v <= vmax) {
-                sum += prob[x + y * stride];
-                ++count;
-            }
-        }
-    }
-    if (!count) return false;
-    const float uc = (umin + umax) * 0.5f, vc = (vmin + vmax) * 0.5f;
-    rect = {float(mx) + uc * ux - vc * uy, float(my) + uc * uy + vc * ux,
-            w, h, atan2f(uy, ux) * 180.0f / 3.14159265f};
-    score = sum / count;
-    return true;
-}
-
 // Connected-component labeling + contour-based bounding box extraction.
 static std::vector<text_box> extract_boxes(const float * prob_map, int map_w, int map_h, float prob_threshold,
                                            float box_threshold, float unclip_ratio, int min_area, float scale_x,
@@ -1028,7 +973,6 @@ static std::vector<text_box> extract_boxes(const float * prob_map, int map_w, in
     std::vector<int> labels(map_w * map_h, 0);
     int next_label = 1;
     std::vector<int> stack;
-    const bool fast = scoring == score_mode::fast;
 
     for (int y = 0; y < map_h; y++) {
         for (int x = 0; x < map_w; x++) {
@@ -1046,7 +990,6 @@ static std::vector<text_box> extract_boxes(const float * prob_map, int map_w, in
                 float seed_sum = 0;
                 int seed_count = 0;
                 int min_x = x, max_x = x, min_y = y, max_y = y;
-                double sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
 
                 while (!stack.empty()) {
                     int cur = stack.back();
@@ -1056,13 +999,6 @@ static std::vector<text_box> extract_boxes(const float * prob_map, int map_w, in
 
                     sum_prob += prob_map[cur];
                     count++;
-                    if (fast) {
-                        sx += cx;
-                        sy += cy;
-                        sxx += double(cx) * cx;
-                        sxy += double(cx) * cy;
-                        syy += double(cy) * cy;
-                    }
                     if (!seed.empty() && seed[cur]) {
                         seed_sum += prob_map[cur];
                         seed_count++;
@@ -1099,27 +1035,23 @@ static std::vector<text_box> extract_boxes(const float * prob_map, int map_w, in
                 if (mean_score < box_threshold) continue;
                 mean_pass_count++;
 
+                // Fast mode keeps the component's axis-aligned box; contour tracing is reserved for accurate mode.
+                std::vector<std::pair<int, int>> contour;
+                if (scoring == score_mode::accurate) {
+                    contour = trace_contour(binary.data(), map_w, map_h, labels.data(), label, min_x, min_y);
+                }
+
                 min_rect mr = {(min_x + max_x) * 0.5f, (min_y + max_y) * 0.5f,
                                float(max_x - min_x + 1), float(max_y - min_y + 1), 0.0f};
                 float poly_score = mean_score;
-                size_t contour_size = 0;
-                if (fast) {
-                    const double inv = 1.0 / count, mx = sx * inv, my = sy * inv;
-                    slanted_rect(prob_map, labels.data(), map_w, label, min_x, min_y, max_x, max_y, mx, my,
-                                 sxx * inv - mx * mx, sxy * inv - mx * my, syy * inv - my * my, mr, poly_score);
-                } else {
-                    const auto contour = trace_contour(binary.data(), map_w, map_h, labels.data(), label, min_x, min_y);
-                    contour_size = contour.size();
-                    if (contour_size >= 3) {
-                        poly_score = score_polygon(prob_map, map_w, map_h, contour, min_x, min_y, max_x, max_y);
-                        if (poly_score >= box_threshold)
-                            mr = min_area_rect(contour);
-                    }
+                if (contour.size() >= 3) {
+                    poly_score = score_polygon(prob_map, map_w, map_h, contour, min_x, min_y, max_x, max_y);
+                    mr = min_area_rect(contour);
                 }
                 if (poly_score > max_poly_score) max_poly_score = poly_score;
                 if (debug && area_pass_count <= 8)
                     fprintf(stderr, "ocr_detect: component area=%d mean=%.4f contour=%zu poly=%.4f bbox=%dx%d\n", count,
-                            mean_score, contour_size, poly_score, max_x - min_x + 1, max_y - min_y + 1);
+                            mean_score, contour.size(), poly_score, max_x - min_x + 1, max_y - min_y + 1);
                 if (poly_score < box_threshold) continue;
 
                 // Apply unclip expansion

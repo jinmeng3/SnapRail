@@ -1,6 +1,5 @@
 #include "ocr_crop.h"
 #include "text_angle.h"
-#include "core/env_gate.h"
 
 #if defined(SNAPRAIL_INFERENCE_ASM)
 #include "ocr_crop_kernels.h"
@@ -100,6 +99,120 @@ std::vector<uint8_t> extract_projective(const uint8_t * pixels, int width, int h
     if (out_width) *out_width = ow;
     if (out_height) *out_height = oh;
     return result;
+}
+double cubic_weight(double x) {
+    constexpr double a = -0.75;
+    x = std::abs(x);
+    if (x <= 1.0) return ((a + 2.0) * x - (a + 3.0)) * x * x + 1.0;
+    if (x < 2.0) return ((a * x - 5.0 * a) * x + 8.0 * a) * x - 4.0 * a;
+    return 0.0;
+}
+
+std::vector<uint8_t> extract_paddle_quad(const uint8_t *pixels, int width, int height, int channels,
+                                         const float qx[4], const float qy[4], int *out_width, int *out_height) {
+    if (out_width) *out_width = 0;
+    if (out_height) *out_height = 0;
+    if (!pixels || !qx || !qy || width < 2 || height < 2 ||
+        (channels != 1 && channels != 3 && channels != 4) || width > 32768 || height > 32768)
+        return {};
+
+    std::array<int, 4> order{0, 1, 2, 3};
+    double cx = 0.0, cy = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        if (!std::isfinite(qx[i]) || !std::isfinite(qy[i]) || std::abs(qx[i]) > 4.0 * width ||
+            std::abs(qy[i]) > 4.0 * height)
+            return {};
+        cx += qx[i] * 0.25;
+        cy += qy[i] * 0.25;
+    }
+    std::sort(order.begin(), order.end(), [&](int lhs, int rhs) {
+        return std::atan2(qy[lhs] - cy, qx[lhs] - cx) < std::atan2(qy[rhs] - cy, qx[rhs] - cx);
+    });
+    const auto first = std::min_element(order.begin(), order.end(), [&](int lhs, int rhs) {
+        const double sl = double(qx[lhs]) + qy[lhs], sr = double(qx[rhs]) + qy[rhs];
+        return sl == sr ? qy[lhs] < qy[rhs] : sl < sr;
+    });
+    std::rotate(order.begin(), first, order.end());
+
+    std::array<double, 4> x{}, y{};
+    for (int i = 0; i < 4; ++i) {
+        x[i] = qx[order[i]];
+        y[i] = qy[order[i]];
+    }
+    for (int i = 0; i < 4; ++i) {
+        const int j = (i + 1) % 4, k = (i + 2) % 4;
+        const double cross = (x[j] - x[i]) * (y[k] - y[j]) - (y[j] - y[i]) * (x[k] - x[j]);
+        if (cross <= 1e-6) return {};
+    }
+
+    const auto dist = [&](int lhs, int rhs) { return std::hypot(x[lhs] - x[rhs], y[lhs] - y[rhs]); };
+    const int ow = static_cast<int>(std::max(dist(0, 1), dist(3, 2)));
+    const int oh = static_cast<int>(std::max(dist(0, 3), dist(1, 2)));
+    if (ow <= 0 || oh <= 0 || ow > 32768 || oh > 32768 || std::uint64_t(ow) * oh > 64ull * 1024 * 1024)
+        return {};
+
+    const double dx1 = x[1] - x[2], dx2 = x[3] - x[2];
+    const double dy1 = y[1] - y[2], dy2 = y[3] - y[2];
+    const double sx = x[0] - x[1] + x[2] - x[3], sy = y[0] - y[1] + y[2] - y[3];
+    const double det = dx1 * dy2 - dx2 * dy1;
+    if (std::abs(det) < 1e-9) return {};
+    const double g = (sx * dy2 - dx2 * sy) / det;
+    const double h = (dx1 * sy - sx * dy1) / det;
+    if (std::min({1.0, 1.0 + g, 1.0 + h, 1.0 + g + h}) <= 1e-9) return {};
+    const double a = x[1] - x[0] + g * x[1], b = x[3] - x[0] + h * x[3];
+    const double d = y[1] - y[0] + g * y[1], e = y[3] - y[0] + h * y[3];
+    std::vector<uint8_t> crop;
+    try {
+        crop.resize(static_cast<size_t>(ow) * oh * channels);
+    } catch (const std::bad_alloc &) {
+        return {};
+    }
+    for (int oy = 0; oy < oh; ++oy) {
+        const double v = double(oy) / oh;
+        for (int ox = 0; ox < ow; ++ox) {
+            const double u = double(ox) / ow;
+            const double den = 1.0 + g * u + h * v;
+            const double px = std::clamp((a * u + b * v + x[0]) / den, 0.0, double(width - 1));
+            const double py = std::clamp((d * u + e * v + y[0]) / den, 0.0, double(height - 1));
+            const int ix = static_cast<int>(std::floor(px)), iy = static_cast<int>(std::floor(py));
+            const size_t offset = (static_cast<size_t>(oy) * ow + ox) * channels;
+            for (int c = 0; c < channels; ++c) {
+                double value = 0.0;
+                for (int ky = -1; ky <= 2; ++ky) {
+                    const int syi = std::clamp(iy + ky, 0, height - 1);
+                    const double wy = cubic_weight(py - (iy + ky));
+                    for (int kx = -1; kx <= 2; ++kx) {
+                        const int sxi = std::clamp(ix + kx, 0, width - 1);
+                        const double wx = cubic_weight(px - (ix + kx));
+                        value += pixels[(static_cast<size_t>(syi) * width + sxi) * channels + c] * wx * wy;
+                    }
+                }
+                crop[offset + c] = static_cast<uint8_t>(std::clamp(std::nearbyint(value), 0.0, 255.0));
+            }
+        }
+    }
+
+    if (double(oh) / ow >= 1.5) {
+        std::vector<uint8_t> rotated;
+        try {
+            rotated.resize(crop.size());
+        } catch (const std::bad_alloc &) {
+            return {};
+        }
+        for (int oy = 0; oy < oh; ++oy)
+            for (int ox = 0; ox < ow; ++ox) {
+                const size_t src = (static_cast<size_t>(oy) * ow + ox) * channels;
+                const size_t dst = (static_cast<size_t>(ow - 1 - ox) * oh + oy) * channels;
+                std::memcpy(rotated.data() + dst, crop.data() + src, static_cast<size_t>(channels));
+            }
+        crop.swap(rotated);
+        if (out_width) *out_width = oh;
+        if (out_height) *out_height = ow;
+    } else {
+        if (out_width) *out_width = ow;
+        if (out_height) *out_height = oh;
+    }
+    return crop;
 }
 
 } // namespace
@@ -205,75 +318,10 @@ std::vector<uint8_t> extract(const uint8_t * pixels, int width, int height, int 
     return result;
 }
 
-std::vector<uint8_t> extract_quad(const uint8_t * pixels, int width, int height, int channels, const float qx[4],
-                                  const float qy[4], int padding, int * out_width, int * out_height) {
-    if (out_width) *out_width = 0;
-    if (out_height) *out_height = 0;
-    if (!pixels || !qx || !qy || width <= 0 || height <= 0 || channels <= 0) return {};
-
-    if (core_env::on("CRISPEMBED_OCR_CROP_PROJECTIVE"))
-        return extract_projective(pixels, width, height, channels, qx, qy, padding, out_width, out_height);
-
-    // DBPostProcess already emits clockwise points, but canonicalizing here
-    // makes this helper safe for adapters receiving arbitrary point order.
-    std::array<int, 4> order{};
-    float min_sum = INFINITY, max_sum = -INFINITY, min_diff = INFINITY, max_diff = -INFINITY;
-    for (int i = 0; i < 4; ++i) {
-        const float sum = qx[i] + qy[i], diff = qx[i] - qy[i];
-        if (sum < min_sum) {
-            min_sum = sum;
-            order[0] = i;
-        }
-        if (diff > max_diff) {
-            max_diff = diff;
-            order[1] = i;
-        }
-        if (sum > max_sum) {
-            max_sum = sum;
-            order[2] = i;
-        }
-        if (diff < min_diff) {
-            min_diff = diff;
-            order[3] = i;
-        }
-    }
-    std::array<float, 4> x{}, y{};
-    for (int i = 0; i < 4; ++i) {
-        x[i] = qx[order[i]];
-        y[i] = qy[order[i]];
-    }
-    auto dist = [&](int a, int b) { return std::hypot(x[a] - x[b], y[a] - y[b]); };
-    const int pad = std::max(0, padding);
-    const int ow = std::max(1, (int)std::lround(std::max(dist(0, 1), dist(3, 2))) + 2 * pad);
-    const int oh = std::max(1, (int)std::lround(std::max(dist(0, 3), dist(1, 2))) + 2 * pad);
-    std::vector<uint8_t> result((size_t)ow * oh * channels);
-#if defined(SNAPRAIL_INFERENCE_ASM)
-    const SnapRail_ocr_crop_params params{
-        pixels, result.data(), width, height, channels, ow, oh, pad,
-        {x[0], x[1], x[2], x[3]}, {y[0], y[1], y[2], y[3]}
-    };
-#if defined(__FMA__)
-    SnapRail_ocr_crop_fma(&params);
-#else
-    SnapRail_ocr_crop_sse2(&params);
-#endif
-#else
-    for (int oy = 0; oy < oh; ++oy) {
-        const float v = std::clamp((oy - pad) / float(std::max(1, oh - 1 - 2 * pad)), 0.0f, 1.0f);
-        for (int ox = 0; ox < ow; ++ox) {
-            const float u = std::clamp((ox - pad) / float(std::max(1, ow - 1 - 2 * pad)), 0.0f, 1.0f);
-            const float top_x = x[0] + u * (x[1] - x[0]), top_y = y[0] + u * (y[1] - y[0]);
-            const float bot_x = x[3] + u * (x[2] - x[3]), bot_y = y[3] + u * (y[2] - y[3]);
-            const int sx = std::clamp((int)std::lround(top_x + v * (bot_x - top_x)), 0, width - 1);
-            const int sy = std::clamp((int)std::lround(top_y + v * (bot_y - top_y)), 0, height - 1);
-            const uint8_t * src = pixels + ((size_t)sy * width + sx) * channels;
-            std::memcpy(result.data() + ((size_t)oy * ow + ox) * channels, src, (size_t)channels);
-        }
-    }
-#endif
-    if (out_width) *out_width = ow;
-    if (out_height) *out_height = oh;
-    return result;
+std::vector<uint8_t> extract_quad(const uint8_t *pixels, int width, int height, int channels, const float qx[4],
+                                  const float qy[4], int padding, int *out_width, int *out_height) {
+    (void)padding;
+    return extract_paddle_quad(pixels, width, height, channels, qx, qy, out_width, out_height);
 }
 
 std::vector<uint8_t> prepare(const uint8_t * pixels, int width, int height, int channels,

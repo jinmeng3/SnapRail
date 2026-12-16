@@ -146,50 +146,82 @@ void compact_bgra_to_rgb(uint8_t *pixels, size_t count) {
     }
 }
 
-// Resize detector input while preserving the caller's full-resolution pixels for line crops.
+// PaddleOCR TextDetector: pad tiny images, limit the maximum side to 960,
+// truncate the scaled dimensions, then round each to the nearest multiple of 32.
 std::vector<ppocrv6_det::box> detect(Context &ctx, const uint8_t *pixels, int w, int h, int channels, bool bgra) {
-    const float scale = std::min(1.0f, 960.0f / float(std::max(w, h)));
-    const int rw = std::max(32, int(std::floor(w * scale / 32.0f + 0.5f)) * 32);
-    const int rh = std::max(32, int(std::floor(h * scale / 32.0f + 0.5f)) * 32);
+    int source_w = w, source_h = h;
+    std::vector<uint8_t> padded;
+    const uint8_t *source = pixels;
+    if (h + w < 64) {
+        source_w = std::max(32, w);
+        source_h = std::max(32, h);
+        padded.assign(static_cast<size_t>(source_w) * source_h * channels, 0);
+        for (int y = 0; y < h; ++y)
+            std::memcpy(padded.data() + static_cast<size_t>(y) * source_w * channels,
+                        pixels + static_cast<size_t>(y) * w * channels, static_cast<size_t>(w) * channels);
+        source = padded.data();
+    }
+
+    const double scale = std::min(1.0, 960.0 / std::max(source_w, source_h));
+    int resize_w = static_cast<int>(source_w * scale);
+    int resize_h = static_cast<int>(source_h * scale);
+    if (std::max(resize_w, resize_h) > 4000) {
+        const double side_scale = 4000.0 / std::max(resize_w, resize_h);
+        resize_w = static_cast<int>(resize_w * side_scale);
+        resize_h = static_cast<int>(resize_h * side_scale);
+    }
+    auto round32 = [](int value) {
+        const double units = value / 32.0;
+        const int lower = static_cast<int>(std::floor(units));
+        const double fraction = units - lower;
+        const int nearest = lower + (fraction > 0.5 || (fraction == 0.5 && (lower & 1)) ? 1 : 0);
+        return std::max(32, nearest * 32);
+    };
+    const int rw = round32(resize_w), rh = round32(resize_h);
     std::vector<uint8_t> resized;
-    const uint8_t *input = pixels;
+    const uint8_t *input = source;
     int input_channels = channels;
     bool input_bgra = bgra;
-    if (rw != w || rh != h) {
+    if (rw != source_w || rh != source_h) {
         resized.resize(static_cast<size_t>(rw) * rh * 3);
-        ocr_resize_prepare(ctx.resize_plan, w, rw);
-        if (bgra) ocr_resize_bgra_rgb(resized.data(), pixels, w, h, rw, rh, ctx.resize_plan.columns.data());
-        else ocr_resize_rgb(resized.data(), pixels, w, h, rw, rh, ctx.resize_plan.columns.data());
+        ocr_resize_prepare(ctx.resize_plan, source_w, rw);
+        if (bgra) ocr_resize_bgra_rgb(resized.data(), source, source_w, source_h, rw, rh, ctx.resize_plan.columns.data());
+        else ocr_resize_rgb(resized.data(), source, source_w, source_h, rw, rh, ctx.resize_plan.columns.data());
         input = resized.data();
         input_channels = 3;
         input_bgra = false;
     }
     const int detect_w = std::max(rw, 64), detect_h = std::max(rh, 64);
     const int pad_x = (detect_w - rw) / 2, pad_y = (detect_h - rh) / 2;
+    std::vector<uint8_t> detector_padded;
     if (pad_x || pad_y) {
+        detector_padded.resize(static_cast<size_t>(detect_w) * detect_h * input_channels);
         for (int y = 0; y < detect_h; ++y) {
             const int source_y = std::clamp(y - pad_y, 0, rh - 1);
             for (int x = 0; x < detect_w; ++x) {
                 const int source_x = std::clamp(x - pad_x, 0, rw - 1);
+                std::memcpy(detector_padded.data() + (static_cast<size_t>(y) * detect_w + x) * input_channels,
                             input + (static_cast<size_t>(source_y) * rw + source_x) * input_channels,
                             input_channels);
             }
         }
+        input = detector_padded.data();
     }
     auto boxes = ppocrv6_det::detect_raw(ctx.detector.get(), input, detect_w, detect_h, input_channels, 0.2f, input_bgra);
-    const float sx = float(w) / rw, sy = float(h) / rh;
+    const float sx = float(source_w) / rw, sy = float(source_h) / rh;
+    const bool clip = pad_x || pad_y || source_w != w || source_h != h;
     for (auto &b : boxes) {
         b.x = (b.x - pad_x) * sx; b.w *= sx;
         b.y = (b.y - pad_y) * sy; b.h *= sy;
         for (int i = 0; i < 4; ++i) {
             b.qx[i] = (b.qx[i] - pad_x) * sx;
             b.qy[i] = (b.qy[i] - pad_y) * sy;
-            if (pad_x || pad_y) {
+            if (clip) {
                 b.qx[i] = std::clamp(b.qx[i], 0.0f, float(w - 1));
                 b.qy[i] = std::clamp(b.qy[i], 0.0f, float(h - 1));
             }
         }
-        if (pad_x || pad_y) {
+        if (clip) {
             const float right = std::clamp(b.x + b.w, 0.0f, float(w - 1));
             const float bottom = std::clamp(b.y + b.h, 0.0f, float(h - 1));
             b.x = std::clamp(b.x, 0.0f, float(w - 1));
@@ -198,7 +230,7 @@ std::vector<ppocrv6_det::box> detect(Context &ctx, const uint8_t *pixels, int w,
             b.h = bottom - b.y;
         }
     }
-    if (pad_x || pad_y) {
+    if (clip) {
         boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const auto &b) {
             return b.w <= 0.0f || b.h <= 0.0f;
         }), boxes.end());
@@ -224,7 +256,7 @@ RunStatus run(Context &ctx, const uint8_t *source_pixels, int width, int height,
     if (boxes.empty()) return RunStatus::success;
     if (boxes.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return RunStatus::invalid_input;
 
-    constexpr size_t crop_batch_limit = 8;
+    constexpr size_t crop_batch_limit = 6;
     constexpr int text_capacity = 4096;
     const size_t n = boxes.size();
     ctx.texts.resize(n);
@@ -247,19 +279,37 @@ RunStatus run(Context &ctx, const uint8_t *source_pixels, int width, int height,
         }
     }
 
+    // Match PaddleOCR TextSystem.sorted_boxes: top-to-bottom, left-to-right,
+    // with a 10-pixel row tolerance.
+    std::stable_sort(boxes.begin(), boxes.end(), [](const auto &a, const auto &b) {
+        if (a.qy[0] != b.qy[0]) return a.qy[0] < b.qy[0];
+        return a.qx[0] < b.qx[0];
+    });
+    for (size_t i = 1; i < boxes.size(); ++i) {
+        for (size_t j = i; j > 0; --j) {
+            if (std::abs(boxes[j].qy[0] - boxes[j - 1].qy[0]) < 10.0f &&
+                boxes[j].qx[0] < boxes[j - 1].qx[0])
+                std::swap(boxes[j], boxes[j - 1]);
+            else
+                break;
+        }
+    }
+
     std::vector<size_t> order(n);
     for (size_t i = 0; i < n; ++i) order[i] = i;
     auto aspect_ratio = [&](size_t i) {
         const auto &b = boxes[i];
-        if (std::hypot(b.qx[1] - b.qx[0], b.qy[1] - b.qy[0]) <= 1.0f)
-            return (b.w + 4.0f) / (b.h + 4.0f);
-        std::array<float, 4> edges{};
-        for (int k = 0; k < 4; ++k) {
-            const int next = (k + 1) & 3;
-            edges[k] = std::hypot(b.qx[next] - b.qx[k], b.qy[next] - b.qy[k]);
+        float crop_w = b.w, crop_h = b.h;
+        if (std::hypot(b.qx[1] - b.qx[0], b.qy[1] - b.qy[0]) > 1.0f) {
+            crop_w = std::max(std::hypot(b.qx[1] - b.qx[0], b.qy[1] - b.qy[0]),
+                              std::hypot(b.qx[2] - b.qx[3], b.qy[2] - b.qy[3]));
+            crop_h = std::max(std::hypot(b.qx[3] - b.qx[0], b.qy[3] - b.qy[0]),
+                              std::hypot(b.qx[2] - b.qx[1], b.qy[2] - b.qy[1]));
         }
-        std::sort(edges.begin(), edges.end(), [](float a, float b) { return a > b; });
-        return (edges[0] + edges[1] + 4.0f) / (edges[2] + edges[3] + 4.0f);
+        int crop_width = std::max(1, static_cast<int>(crop_w));
+        int crop_height = std::max(1, static_cast<int>(crop_h));
+        if (crop_height / float(crop_width) >= 1.5f) std::swap(crop_width, crop_height);
+        return crop_width / float(crop_height);
     };
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         return aspect_ratio(a) < aspect_ratio(b);
@@ -267,7 +317,6 @@ RunStatus run(Context &ctx, const uint8_t *source_pixels, int width, int height,
 
     std::vector<std::vector<uint8_t>> crops;
     std::vector<int> widths, heights, channels, capacities, lengths;
-    std::vector<ocr_crop::orientation_info> orientations(n);
     std::vector<const uint8_t *> pixels;
     std::vector<char *> outputs;
     std::vector<char> output_storage(crop_batch_limit * text_capacity);
@@ -285,16 +334,15 @@ RunStatus run(Context &ctx, const uint8_t *source_pixels, int width, int height,
             const auto &b = boxes[i];
             int cw = 0, ch = 0;
             const bool quad = std::hypot(b.qx[1] - b.qx[0], b.qy[1] - b.qy[0]) > 1.0f;
-            auto crop = quad ? ocr_crop::extract_quad(source_pixels, width, height, source_channels, b.qx, b.qy, 2, &cw, &ch)
+            auto crop = quad ? ocr_crop::extract_quad(source_pixels, width, height, source_channels, b.qx, b.qy, 0, &cw, &ch)
                              : ocr_crop::extract(source_pixels, width, height, source_channels, int(b.x), int(b.y), int(b.w), int(b.h),
-                                                 2, &cw, &ch);
+                                                 0, &cw, &ch);
             if (bgra && !crop.empty()) {
                 const size_t crop_pixels = static_cast<size_t>(cw) * ch;
                 compact_bgra_to_rgb(crop.data(), crop_pixels);
                 crop.resize(crop_pixels * 3);
             }
             if (crop.empty() || cw <= 0 || ch <= 0) return fail();
-            orientations[i] = ocr_crop::orient_180_rgb_info(crop, cw, ch);
             widths.push_back(cw);
             heights.push_back(ch);
             crops.push_back(std::move(crop));
@@ -334,11 +382,9 @@ RunStatus run(Context &ctx, const uint8_t *source_pixels, int width, int height,
     for (size_t i = 0; i < n; ++i) {
         if (ctx.texts[i].empty()) continue;
         const auto &b = boxes[i];
-        const auto &o = orientations[i];
         const int length = static_cast<int>(ctx.texts[i].size());
         // This vendor API exposes detector confidence, as did the orchestrator.
-        ctx.results.push_back({b.x, b.y, b.w, b.h, b.score, ctx.texts[i].c_str(), length,
-                               o.corrected ? 1 : 0, o.angle, o.confidence});
+        ctx.results.push_back({b.x, b.y, b.w, b.h, b.score, ctx.texts[i].c_str(), length, 0, 0, 0.0f});
     }
     return RunStatus::success;
 }

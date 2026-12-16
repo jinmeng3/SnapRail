@@ -1085,18 +1085,9 @@ static int model_input_width(int w, int h) {
                 W = std::min(W, (natural + 31) / 32 * 32);
             }
         }
-        // Width bucketing (T4), DEFAULT step 64 since 2026-08-04:
-        // round the model width UP to a multiple of the step so nearby widths
-        // share one graph shape and land in the same fused batch group (the
-        // receipt drops from 12 distinct widths to 5 fused groups, recognize
-        // -11%). Rounding up only ADDS gray padding — the safe direction:
-        // trailing pad decodes to CTC blanks, unlike the shrink direction the
-        // WIDTH_FLOOR experiment takes. 25-fixture CER gate: mean 0.06408 vs
-        // 0.06410, jitter both ways (synth_00_noise 0.0082->0.0000,
-        // receipt_historical 0.0273->0.0300, synth_01_noise +0.015,
-        // synth_03_noise and german better). CRISPEMBED_PPOCRV6_WIDTH_BUCKET
-        // overrides the step; 0 disables bucketing.
-        int bucket_step = 64;
+        // Optional nonstandard width bucketing remains available for diagnostics;
+        // official PaddleOCR inference uses the exact batch-derived width.
+        int bucket_step = 0;
         if (const char * bucket_env = std::getenv("CRISPEMBED_PPOCRV6_WIDTH_BUCKET"))
             bucket_step = std::atoi(bucket_env);
         if (bucket_step >= 8) W = (W + bucket_step - 1) / bucket_step * bucket_step;
@@ -1113,12 +1104,11 @@ static int resize_normalize_into(const uint8_t * px, int w, int h, int ch, float
     // explicit diagnostic switch so the two source formats can be compared
     // without rebuilding the runtime.
     const bool rgb = core_env::on("CRISPEMBED_PPOCRV6_RGB");
-    const int rw = std::max(1, std::min(W, int(std::round(w * (H / float(std::max(1, h)))))));
+    const int rw = std::max(1, std::min(W, int(std::ceil(w * (H / float(std::max(1, h)))))));
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < rw; ++x) {
-            // Match Paddle/PIL's pixel-center resize used by the reference
-            // dumper. Endpoint-aligned interpolation produces visible drift
-            // on narrow text crops.
+            // Match PaddleOCR's cv2.INTER_LINEAR pixel-center resize. The
+            // resized byte is rounded before the official [-1,1] normalization.
             const float fy = std::max(0.0f, (y + 0.5f) * h / float(H) - 0.5f);
             const float fx = std::max(0.0f, (x + 0.5f) * w / float(rw) - 0.5f);
             const int y0 = std::clamp((int)std::floor(fy), 0, h - 1), y1 = std::clamp(y0 + 1, 0, h - 1);
@@ -1132,7 +1122,8 @@ static int resize_normalize_into(const uint8_t * px, int w, int h, int ch, float
                 int sc = ch == 1 ? 0 : (ch >= 3 && !rgb ? (2 - c) : std::min(c, ch - 1));
                 const float a = px[(y0 * w + x0) * ch + sc] * (1 - wx) + px[(y0 * w + x1) * ch + sc] * wx;
                 const float b = px[(y1 * w + x0) * ch + sc] * (1 - wx) + px[(y1 * w + x1) * ch + sc] * wx;
-                out[c * H * W + y * W + x] = ((a * (1 - wy) + b * wy) / 255.0f - 0.5f) / 0.5f;
+                const int sample = std::clamp(static_cast<int>(std::nearbyint(a * (1 - wy) + b * wy)), 0, 255);
+                out[c * H * W + y * W + x] = (sample / 255.0f - 0.5f) / 0.5f;
             }
         }
     return W;
@@ -1473,10 +1464,16 @@ extern "C" int ppocrv6_ocr_recognize_raw_batch(ppocrv6_ocr_context * c, const ui
             continue;
         model_widths[i] = model_input_width(widths[i], heights[i]);
     }
-    // Sort only shape metadata; preprocess at most one bounded batch at a time.
-    // Result slots always use the caller's original region indices.
-    std::stable_sort(order.begin(), order.end(),
-                     [&](int lhs, int rhs) { return model_widths[lhs] < model_widths[rhs]; });
+    // PaddleOCR sorts crops by aspect ratio before forming batches. Keep only
+    // indices here so image memory remains bounded to one six-crop batch.
+    std::stable_sort(order.begin(), order.end(), [&](int lhs, int rhs) {
+        if (model_widths[lhs] == 0 || model_widths[rhs] == 0)
+            return model_widths[lhs] != 0 && model_widths[rhs] == 0;
+        return widths[lhs] / double(heights[lhs]) < widths[rhs] / double(heights[rhs]);
+    });
+    order.erase(std::remove_if(order.begin(), order.end(),
+                               [&](int index) { return model_widths[index] == 0; }),
+                order.end());
     auto copy_output = [&](int i, const char * text, int len) {
         if (!text || !outputs[i] || capacities[i] <= 0) return false;
         const int copied = std::min(std::max(0, len), capacities[i] - 1);
@@ -1503,40 +1500,35 @@ extern "C" int ppocrv6_ocr_recognize_raw_batch(ppocrv6_ocr_context * c, const ui
     if (const char * limit = std::getenv("CRISPEMBED_PPOCRV6_BATCH_MAX"))
         max_batch = std::min(max_batch, std::max(1, std::atoi(limit)));
     int completed = 0;
-    for (size_t start = 0; start < order.size();) {
-        const int first = order[start];
-        const int width = model_widths[first];
-        size_t end = start + 1;
-        while (end < order.size() && model_widths[order[end]] == width) ++end;
-        if (width == 0) {
-            start = end;
-            continue;
-        }
-        for (size_t group_start = start; group_start < end; group_start += (size_t)max_batch) {
-            const size_t group_end = std::min(end, group_start + (size_t)max_batch);
-            const int group_count = (int)(group_end - group_start);
-            // Every equal-width group is split by the per-batch region cap;
-            // large pages continue through all groups instead of opting out.
-            bool fused = batch_graph_enabled && batch_backend_ok && group_count > 1;
-            std::vector<float> fused_input;
-            std::vector<float> fused_output;
+    constexpr size_t paddle_batch_size = 6;
+    for (size_t batch_start = 0; batch_start < order.size(); batch_start += paddle_batch_size) {
+        const size_t batch_end = std::min(order.size(), batch_start + paddle_batch_size);
+        int width = 320;
+        for (size_t k = batch_start; k < batch_end; ++k)
+            width = std::max(width, model_widths[order[k]]);
+        if (width <= 0) continue;
+
+        for (size_t group_start = batch_start; group_start < batch_end; group_start += (size_t)max_batch) {
+            const size_t group_end = std::min(batch_end, group_start + (size_t)max_batch);
+            const int group_count = static_cast<int>(group_end - group_start);
             const size_t input_stride = (size_t)3 * 48 * width;
-            const float * fused_data = nullptr;
-            // Width is an input to graph execution; token/class counts return
-            // through the same parameters after the graph finishes.
+            std::vector<float> batch_input(input_stride * static_cast<size_t>(group_count));
+            for (int member = 0; member < group_count; ++member) {
+                const int i = order[group_start + static_cast<size_t>(member)];
+                resize_normalize_into(pixels[i], widths[i], heights[i], channels[i],
+                                      batch_input.data() + input_stride * static_cast<size_t>(member), width);
+            }
+
+            bool fused = batch_graph_enabled && batch_backend_ok && group_count > 1;
+            std::vector<float> fused_output;
+            const float *fused_data = nullptr;
             int tokens = 0, classes = width;
             if (fused) {
-                fused_input.resize(input_stride * (size_t)group_count);
-                for (int member = 0; member < group_count; ++member) {
-                    const int i = order[group_start + (size_t)member];
-                    resize_normalize_into(pixels[i], widths[i], heights[i], channels[i],
-                                          fused_input.data() + input_stride * (size_t)member, width);
-                }
-                fused = pp_graph_run_batch(c, fused_input, fused_output, fused_data, tokens, classes, group_count);
-                const size_t expected = (size_t)tokens * group_count;
+                fused = pp_graph_run_batch(c, batch_input, fused_output, fused_data, tokens, classes, group_count);
+                const size_t expected = static_cast<size_t>(tokens) * group_count;
                 fused = fused && tokens > 0 && classes > 0 &&
                         (c->graph.output_ids ? c->graph.token_ids.size() == expected
-                                             : fused_data && (size_t)ggml_nelements(c->graph.output) >= expected * classes);
+                                             : fused_data && static_cast<size_t>(ggml_nelements(c->graph.output)) >= expected * classes);
                 if (!fused) pp_graph_dispose(c->graph);
                 if (core_env::on("CRISPEMBED_PPOCRV6_BENCH"))
                     fprintf(stderr,
@@ -1544,38 +1536,32 @@ extern "C" int ppocrv6_ocr_recognize_raw_batch(ppocrv6_ocr_context * c, const ui
                             c->backend ? ggml_backend_name(c->backend) : "none", width, group_count,
                             fused ? "fused" : "scalar-fallback", tokens, classes);
             }
+
             for (int member = 0; member < group_count; ++member) {
-                const int i = order[group_start + (size_t)member];
+                const int i = order[group_start + static_cast<size_t>(member)];
                 std::string text;
                 int len = 0;
                 bool valid = false;
                 if (fused) {
-                    const int32_t * ids = c->graph.output_ids ? c->graph.token_ids.data() + (size_t)tokens * member : nullptr;
-                    const float * logits = ids ? nullptr : fused_data + (size_t)tokens * classes * member;
+                    const int32_t *ids = c->graph.output_ids
+                                             ? c->graph.token_ids.data() + static_cast<size_t>(tokens) * member
+                                             : nullptr;
+                    const float *logits = ids ? nullptr : fused_data + static_cast<size_t>(tokens) * classes * member;
                     pp_graph_decode(c, logits, ids, tokens, classes, text);
-                    len = (int)text.size();
+                    len = static_cast<int>(text.size());
                     valid = true;
                 } else {
-                    const char * scalar;
-                    if (fused_input.empty()) {
-                        scalar = ppocrv6_ocr_recognize_raw(c, pixels[i], widths[i], heights[i], channels[i], &len);
-                    } else {
-                        // Failed fused execution already normalized this crop.
-                        // Recover on the reference path without another graph
-                        // inference or another image resize.
-                        std::vector<float> item(fused_input.begin() + input_stride * (size_t)member,
-                                                fused_input.begin() + input_stride * (size_t)(member + 1));
-                        scalar = recognize_nchw(c, item, &len, width, false);
-                    }
+                    std::vector<float> item(batch_input.begin() + input_stride * static_cast<size_t>(member),
+                                            batch_input.begin() + input_stride * static_cast<size_t>(member + 1));
+                    const char *scalar = recognize_nchw(c, item, &len, width, false);
                     if (scalar) {
-                        text.assign(scalar, (size_t)std::max(0, len));
+                        text.assign(scalar, static_cast<size_t>(std::max(0, len)));
                         valid = true;
                     }
                 }
                 if (valid && copy_output(i, text.c_str(), len)) ++completed;
             }
         }
-        start = end;
     }
     return completed;
 }
