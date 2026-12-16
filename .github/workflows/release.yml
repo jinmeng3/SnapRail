@@ -111,6 +111,20 @@ jobs:
       - name: Package release files
         run: cmd /c package-all.bat
 
+      - name: Verify packaged inference DLL runtime dependencies
+        shell: pwsh
+        run: |
+          $engines = Get-ChildItem build -File -Filter 'SnapRail_*.dll' | Where-Object Name -Match '^SnapRail_(ocr|formula|translate)(_|\.dll)'
+          $runtimes = Get-ChildItem build/stage/cpu-runtime,build/stage/cpu-runtime-avx2 -File -Filter 'ggml*.dll'
+          if (@($engines).Count -ne 9 -or @($runtimes).Count -ne 6) { throw 'Missing inference DLLs' }
+          foreach ($file in ($engines + $runtimes)) {
+            $imports = objdump -p $file.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect $($file.FullName)" }
+            if ($imports -match 'DLL Name:\s+(libwinpthread|libgcc_s|libstdc\+\+)') {
+              throw "$($file.FullName) imports a MinGW runtime DLL that is absent from the release packages"
+            }
+          }
+
       - name: Package incremental update
         id: patch
         shell: pwsh
