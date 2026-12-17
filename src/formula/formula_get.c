@@ -8,12 +8,12 @@
 typedef struct { const WCHAR *name; DWORD size; int resource; } FormulaFile;
 static const FormulaFile files[] = {
     {L"texo-distill-q8_0.gguf", FORMULA_MODEL_BYTES},
-    /* CrispEmbed is built per toolchain; its binary size is not stable. */
+    /* CrispEmbed and GGML DLL sizes vary by build. */
     {L"crispembed.dll", 0},
     {L"ggml.dll", 0},
     {L"ggml-base.dll", 0},
     {L"ggml-cpu.dll", 0},
-    {L"ggml-vulkan.dll", 52247552u},
+    {L"ggml-vulkan.dll", 0},
     {L"vcruntime140.dll", 0},
     {L"vcruntime140_1.dll", 0},
     {L"msvcp140_1.dll", 0},
@@ -295,7 +295,10 @@ int formula_size_mb(void)
     for (int i = 0; i < COUNTOF(files); i++) {
         if (!paths(files[i].name, dir, path, tmp, COUNTOF(dir))) return 0;
         WIN32_FILE_ATTRIBUTE_DATA d;
-        if (!GetFileAttributesExW(path, GetFileExInfoStandard, &d)) return 0;
+        if (!GetFileAttributesExW(path, GetFileExInfoStandard, &d)) {
+            if (!lstrcmpW(files[i].name, L"ggml-vulkan.dll")) continue;
+            return 0;
+        }
         bytes += ((uint64_t)d.nFileSizeHigh << 32) | d.nFileSizeLow;
     }
     return (int)((bytes + 512 * 1024) >> 20);

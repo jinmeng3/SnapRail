@@ -1293,6 +1293,8 @@ X(OCR_MISSING,
 X(OCR_FAILED, "识别失败", "辨識失敗", "Text recognition failed", "文字認識に失敗しました", "텍스트 인식 실패",
   "Échec de la reconnaissance", "Texterkennung fehlgeschlagen", "Error al reconocer el texto")
 X(OCR_COPY, "复制", "複製", "Copy", "コピー", "복사", "Copier", "Kopieren", "Copiar")
+X(OCR_SHOW_RESULT, "查看结果", "查看結果", "View result", "結果を見る", "결과 보기", "Voir résultat", "Ergebnis ansehen", "Ver resultado")
+X(OCR_HIDE_RESULT, "收起结果", "收起結果", "Hide result", "結果を折りたたむ", "결과 접기", "Réduire le résultat", "Ergebnis einklappen", "Ocultar resultado")
 X(OCR_TABLE, "表格", "表格", "Table", "表", "표", "Tableau", "Tabelle", "Tabla")
 X(LONG_EDIT, "编辑长截图", "編輯長截圖", "Edit long screenshot", "長いスクリーンショットを編集",
   "긴 스크린샷 편집", "Modifier la capture longue", "Lange Aufnahme bearbeiten", "Editar captura larga")

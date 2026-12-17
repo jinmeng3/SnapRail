@@ -1271,6 +1271,13 @@ static bool rot_sample_shot(const Shot *sh, bool with_canvas, uint32_t *dst, int
     return true;
 }
 
+void ov_rot_image_transform(XFORM *xf, int w, int h)
+{
+    *xf = (XFORM){R.ux, R.uy, R.vx, R.vy,
+                  R.cx - 0.5f * (w * R.ux + h * R.vx),
+                  R.cy - 0.5f * (w * R.uy + h * R.vy)};
+}
+
 bool ov_rot_copy_shot(const Shot *sh, uint32_t *dst, int w, int h)
 {
     return rot_sample_shot(sh, false, dst, w, h);

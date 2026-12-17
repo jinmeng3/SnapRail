@@ -45,6 +45,7 @@ void ov_rot_clip_annotation_damage(RECT *old_r, RECT *new_r, const RECT *live);
 bool ov_rot_gdi_dirty(RECT *old_r, RECT *new_r, int ring);
 bool ov_rot_dc_dirty(RECT *old_r, RECT *new_r);
 
+void ov_rot_image_transform(XFORM *xf, int w, int h);
 int ov_rot_out_w(void);
 int ov_rot_out_h(void);
 void ov_rot_aabb(RECT *out);
