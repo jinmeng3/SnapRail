@@ -35,6 +35,7 @@
 #include "../translate/translate.h"
 #include "shot.h"
 #include "ov_layout.inc"
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <limits.h>
 #include <math.h>
@@ -151,6 +152,7 @@ static struct {
     RECT sent;         /* the selection the panel was last given */
     uint32_t sent_rot; /* its rotation version */
     bool seen;         /* the panel has been on the screen */
+    bool drag_hidden;  /* hidden while the capture rectangle is moving */
     int then;          /* a text capture waits for its selection: 1 show the text, 2 copy it */
 } H;
 
@@ -389,6 +391,7 @@ static bool panel_alive(void)
 
 void ocr_hide(void)
 {
+    H.drag_hidden = false;
     if (!ocr_panel_on)
         return;
     ocr_panel_on = 0;
@@ -592,8 +595,17 @@ void ocr_follow(void)
     }
     RECT sel = *OV_RC(OV_SEL);
     uint32_t rver = ov_rot_ver();
-    if (OV_I32(OV_DRAG) != DR_NONE || (rect_eq(&sel, &H.sent) && rver == H.sent_rot))
-        return; /* still being dragged, or read already */
+    if (OV_I32(OV_DRAG) != DR_NONE) {
+        if (!H.drag_hidden) {
+            ocr_picture_hide();
+            H.seen = false;
+            H.drag_hidden = true;
+        }
+        return;
+    }
+    H.drag_hidden = false;
+    if (H.seen && rect_eq(&sel, &H.sent) && rver == H.sent_rot)
+        return; /* the same selection is already visible */
     if (!panel_alive()) {
         ocr_panel_on = 0;
         return;
@@ -700,6 +712,14 @@ bool ocr_picture_shown(void)
     return lives;
 }
 
+bool ocr_result_visible(void)
+{
+    HWND panel = FindWindowW(PANEL_CLASS, NULL);
+    RECT r;
+    return panel && IsWindowVisible(panel) && GetWindowRect(panel, &r) && r.bottom - r.top > 100 &&
+           (!H.panel_owner || GetWindow(panel, GW_OWNER) == H.panel_owner);
+}
+
 void ocr_picture_hide(void) { job_send(OP_HIDE, NULL, NULL, NULL); }
 
 /* ---- the helper process ------------------------------------------------------------ */
@@ -717,7 +737,17 @@ void ocr_picture_hide(void) { job_send(OP_HIDE, NULL, NULL, NULL); }
 #define ID_EDIT 12
 #define ID_TRANSLATE 14
 #define ID_PANEL_TOGGLE 15
+#define ID_LIST 16
+#define ID_SOURCE_LIST 17
+#define ID_VIEW 18
+#define ID_PANEL_CLOSE 19
+#define ID_ROW_EDIT 20
+#define ID_TABLE_LIST 21
 #define WM_APP_TRANSLATED (WM_APP + 6)
+#define WM_APP_ROW_COPY (WM_APP + 7)
+#define WM_APP_ROW_EDIT (WM_APP + 8)
+#define WM_APP_ROW_COMMIT (WM_APP + 9)
+#define TIMER_ROW_TIP 5
 
 typedef struct {
     Wire wire;
@@ -739,6 +769,15 @@ static bool text_is_mostly_han(const WCHAR *text);
 static bool translate_table_text(const WCHAR *source, Str *translated, bool *changed);
 static PVOID volatile unposted_translation;
 
+static bool str_append_checked(Str *s, const WCHAR *text, int n)
+{
+    if (!s || !text || n < 0 || s->n < 0 || s->n > INT_MAX - n)
+        return false;
+    int old = s->n;
+    str_addn(s, text, n);
+    return s->n == old + n;
+}
+
 static DWORD WINAPI translate_thread(void *arg)
 {
     TranslateJob *job = arg;
@@ -752,6 +791,20 @@ static DWORD WINAPI translate_thread(void *arg)
         if (!*p || normalized) {
             job->changed = translate_text(normalized ? normalized : job->source, &job->translated);
             job->good = job->changed;
+            if (job->good) {
+                WCHAR *joined = mem_alloc(((size_t)job->translated.n * 2 + 1) * sizeof(WCHAR));
+                if (joined) {
+                    ocr_translate_join_lines(job->translated.p, joined);
+                    Str clean = {0};
+                    if (str_append_checked(&clean, joined, lstrlenW(joined))) {
+                        str_free(&job->translated);
+                        job->translated = clean;
+                    } else {
+                        str_free(&clean);
+                    }
+                    mem_free(joined);
+                }
+            }
         }
         mem_free(normalized);
     }
@@ -766,24 +819,37 @@ static void panel_set_collapsed(bool collapsed);
 static void panel_move(void);
 static void panel_caption(bool preview, int line);
 static void panel_drag(bool hide);
+static void panel_layout(void);
+static void panel_table_reflow(void);
+static void panel_rows_load(const OcrOut *rows);
+static void panel_update_copy(void);
+static void row_edit_finish(bool commit);
 static void job_pump(void);
 
 static struct {
     HWND hub;
     HWND panel, edit, copy, table, translate, fold;
-    HFONT font;
+    HWND title, source_label, translated_label, close, view, list, source_list, table_list, row_edit, grip, tip;
+    HWND active_list, hover_list, edit_list;
+    WNDPROC list_original, source_list_original, row_edit_original, grip_original;
+    HFONT font, fold_font;
     HBRUSH white;
     float s;
     HWND owner, daemon;
     uint64_t panel_token;
     RECT at;        /* the selection on the screen */
+    RECT button_at; /* compact button placement, used to anchor its popover */
     HWND image_layer;
     RECT image_bounds;
     XFORM image_transform;
     OcrOut image_text;
     POINT anchor, caret; /* x = UTF-16 boundary, y = line index */
-    bool selecting, button_hidden, image_tracking, result_ready, has_confidence;
-    int confidence;
+    bool selecting, button_hidden, image_tracking, fold_tracking, fold_hover, result_ready, has_confidence;
+    bool list_tracking, show_bilingual, edited, user_sized, moving, resizing, edit_double;
+    int hover_item, edit_index;
+    POINT resize_start;
+    RECT resize_rect;
+    int confidence, line_count, low_confidence_lines;
     WNDPROC fold_original, edit_original;
     Str plain, tab, original; /* panel text, table form, and source text for a translation */
     bool as_table, translated, translate_running, collapsed;
@@ -791,8 +857,11 @@ static struct {
     bool as_md;   /* the table written as Markdown: chosen by its button, and kept for the next table */
     HWND mark;    /* that button */
     Str md;
-    int pw;       /* the width the panel wants: more for a table */
-    int table_px; /* how wide the table's columns are together */
+    int pw, ph;   /* the user-sized panel, or its adaptive text/table size */
+    int table_px, table_preferred_px; /* current and natural table widths */
+    int table_col_width[64], table_col_preferred[64], table_col_count;
+    int table_layout_width;
+    Str tip_text; /* stays alive while the native tooltip is tracking it */
     int status_right; /* right edge of the footer status text */
     const WCHAR *status; /* a line at the bottom left, or NULL */
     Wire *next_panel, *next_copy; /* coalesce previews separately from explicit copies */
@@ -805,8 +874,33 @@ static struct {
     DWORD idle; /* tick of the last sign of work */
 } U;
 
+static bool pointer_over_capsule(void)
+{
+    POINT p;
+    return U.collapsed && U.panel && GetCursorPos(&p) && PtInRect(&U.button_at, p);
+}
+
 static LRESULT CALLBACK fold_button_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (m == WM_SETCURSOR) {
+        SetCursor(LoadCursorW(NULL, IDC_HAND));
+        return TRUE;
+    }
+    if (m == WM_MOUSEMOVE) {
+        if (!U.fold_tracking) {
+            TRACKMOUSEEVENT track = {sizeof track, TME_LEAVE, h, HOVER_DEFAULT};
+            U.fold_tracking = TrackMouseEvent(&track) != FALSE;
+        }
+        if (!U.fold_hover) {
+            U.fold_hover = true;
+            panel_caption(false, -1);
+        }
+    } else if (m == WM_MOUSELEAVE) {
+        U.fold_tracking = false;
+        U.fold_hover = pointer_over_capsule();
+        panel_caption(false, -1);
+        return 0;
+    }
     if (m == WM_KEYDOWN && w == VK_ESCAPE) {
         if (!U.collapsed)
             panel_set_collapsed(true);
@@ -823,8 +917,6 @@ static LRESULT CALLBACK panel_edit_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_KEYDOWN && w == VK_ESCAPE) {
         panel_set_collapsed(true);
-        if (U.fold)
-            SetFocus(U.fold);
         return 0;
     }
     return U.edit_original ? CallWindowProcW(U.edit_original, h, m, w, l) : DefWindowProcW(h, m, w, l);
@@ -834,24 +926,41 @@ static void panel_caption(bool preview, int line)
 {
     if (!U.fold)
         return;
+    if (!U.collapsed) {
+        if (U.title) {
+            WCHAR title[128];
+            if (U.has_confidence)
+                wsprintfW(title, T(OCR_RESULT_HEADER), U.line_count, U.confidence);
+            else
+                lstrcpynW(title, T(OCR_RESULT_TITLE), COUNTOF(title));
+            SetWindowTextW(U.title, title);
+        }
+        SetWindowTextW(U.fold, L"^");
+        return;
+    }
     WCHAR text[96];
-    if (!U.collapsed)
-        lstrcpynW(text, T(OCR_HIDE_RESULT), COUNTOF(text));
-    else if (U.status)
+    if (U.status)
         lstrcpynW(text, U.status, COUNTOF(text));
     else if (!U.result_ready)
         lstrcpynW(text, T(OCR_WORKING), COUNTOF(text));
+    else if (U.fold_hover)
+        lstrcpynW(text, T(OCR_SHOW_RESULT), COUNTOF(text));
     else if (preview && line >= 0 && line < U.image_text.n) {
         const OcrLine *l = &U.image_text.line[line];
-        int n = MINI(l->len, 10);
+        int n = MINI(l->len, 5);
         const WCHAR *s = U.image_text.chars.p + l->text;
         if (n && (unsigned short)s[n - 1] >= 0xd800 && (unsigned short)s[n - 1] <= 0xdbff)
             n--;
         lstrcpynW(text, s, n + 1);
         if (n < l->len)
-            lstrcatW(text, L"...");
-    } else if (U.has_confidence)
-        wsprintfW(text, L"%s · %d%%", T(OCR_SHOW_RESULT), U.confidence);
+            lstrcatW(text, L"…");
+        WCHAR score[20];
+        wsprintfW(score, L" · %d%%", CLAMPI((int)lroundf(l->score * 100), 0, 100));
+        lstrcatW(text, score);
+    } else if (U.has_confidence && U.low_confidence_lines)
+        wsprintfW(text, T(OCR_LOW_LINES), U.low_confidence_lines, U.confidence);
+    else if (U.has_confidence)
+        wsprintfW(text, T(OCR_RESULT_SUMMARY), U.line_count, U.confidence);
     else
         lstrcpynW(text, T(OCR_SHOW_RESULT), COUNTOF(text));
     WCHAR old[96];
@@ -1066,6 +1175,20 @@ static LRESULT CALLBACK image_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             U.caret = image_hit(lp, true, false);
             InvalidateRect(hwnd, NULL, FALSE);
         } else {
+            POINT screen = {(short)LOWORD(lp), (short)HIWORD(lp)};
+            ClientToScreen(hwnd, &screen);
+            bool over_button = U.collapsed && PtInRect(&U.button_at, screen);
+            if (over_button) {
+                if (!U.fold_hover) {
+                    U.fold_hover = true;
+                    panel_caption(false, -1);
+                }
+                return 0;
+            }
+            if (U.fold_hover) {
+                U.fold_hover = false;
+                panel_caption(false, -1);
+            }
             if (!U.image_tracking) {
                 TRACKMOUSEEVENT track = {sizeof track, TME_LEAVE, hwnd, HOVER_DEFAULT};
                 U.image_tracking = TrackMouseEvent(&track) != FALSE;
@@ -1077,8 +1200,11 @@ static LRESULT CALLBACK image_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_MOUSELEAVE:
         U.image_tracking = false;
-        if (!U.selecting)
+        if (!U.selecting) {
+            U.fold_tracking = false;
+            U.fold_hover = pointer_over_capsule();
             panel_caption(false, -1);
+        }
         return 0;
     case WM_LBUTTONUP:
         if (U.selecting) {
@@ -1311,7 +1437,7 @@ static void panel_status(const WCHAR *t)
     if (U.panel) {
         RECT rc;
         GetClientRect(U.panel, &rc);
-        rc.top = rc.bottom - px(44);
+        rc.top = rc.bottom - px(40);
         InvalidateRect(U.panel, &rc, FALSE);
     }
 }
@@ -1352,11 +1478,17 @@ static void edit_tabs(void)
     int unit = MAXI(tm.tmAveCharWidth, 1), at = 0;
     if (letters.cx > 0)
         unit = (letters.cx / 26 + 1) / 2; /* a character's width as dialogs count it */
+    U.table_col_count = ncol;
+    for (int c = 0; c < 64; c++) {
+        U.table_col_preferred[c] = c < ncol ? wide[c] + px(16) : 0;
+        U.table_col_width[c] = U.table_col_preferred[c];
+    }
     for (int c = 0; c < ncol; c++) {
-        at += wide[c] + px(16);
+        at += U.table_col_width[c];
         stop[c] = (UINT)((at * 4 + unit - 1) / unit);
     }
-    U.table_px = at;
+    U.table_px = U.table_preferred_px = at;
+    U.table_layout_width = -1;
     SendMessageW(U.edit, EM_SETTABSTOPS, (WPARAM)ncol, (LPARAM)stop);
 }
 
@@ -1413,8 +1545,8 @@ static void edit_make(void)
     DWORD style = WS_CHILD | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL;
     if (U.as_table)
         style |= WS_HSCROLL | ES_AUTOHSCROLL;
-    int top = px(36);
-    U.edit = CreateWindowExW(0, L"EDIT", NULL, style, px(10), top, rc.right - px(10) - 1, rc.bottom - px(44) - top, U.panel,
+    int top = px(40);
+    U.edit = CreateWindowExW(0, L"EDIT", NULL, style, px(8), top, rc.right - px(16), MAXI(0, rc.bottom - px(48) - top), U.panel,
                              (HMENU)(INT_PTR)ID_EDIT, GetModuleHandleW(NULL), NULL);
     U.edit_original = (WNDPROC)SetWindowLongPtrW(U.edit, GWLP_WNDPROC, (LONG_PTR)panel_edit_proc);
     SendMessageW(U.edit, WM_SETFONT, (WPARAM)U.font, 0);
@@ -1424,41 +1556,603 @@ static void edit_make(void)
     const Str *t = !U.as_table ? &U.plain : U.as_md ? &U.md : &U.tab;
     SetWindowTextW(U.edit, t->n ? t->p : L"");
     SetWindowPos(U.edit, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
-                 (U.collapsed ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
-    if (focus && !U.collapsed)
+                 (U.collapsed || !U.as_table || !U.as_md ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+    if (focus && U.as_table && U.as_md && !U.collapsed)
         SetFocus(U.edit);
+}
+
+static void panel_table_load(void)
+{
+    if (!U.table_list)
+        return;
+    SendMessageW(U.table_list, LB_RESETCONTENT, 0, 0);
+    if (!U.as_table || !U.tab.p || U.tab.n <= 0)
+        return;
+    WCHAR *rows = mem_alloc(((size_t)U.tab.n + 1) * sizeof(WCHAR));
+    if (!rows)
+        return;
+    memcpy(rows, U.tab.p, (size_t)U.tab.n * sizeof(WCHAR));
+    rows[U.tab.n] = 0;
+    WCHAR *p = rows, *end = rows + U.tab.n;
+    while (p < end) {
+        WCHAR *q = p;
+        while (q < end && *q != L'\r' && *q != L'\n')
+            q++;
+        WCHAR separator = q < end ? *q : 0;
+        if (q < end)
+            *q = 0;
+        SendMessageW(U.table_list, LB_ADDSTRING, 0, (LPARAM)p);
+        if (q < end)
+            *q = separator;
+        while (q < end && (*q == L'\r' || *q == L'\n'))
+            q++;
+        p = q;
+    }
+    mem_free(rows);
+    U.table_layout_width = -1;
+    SendMessageW(U.table_list, LB_SETHORIZONTALEXTENT, 0, U.table_px);
+    panel_table_reflow();
+}
+
+static void panel_list_reset(HWND list)
+{
+    if (list)
+        SendMessageW(list, LB_RESETCONTENT, 0, 0);
+}
+
+static int panel_list_add(HWND list, const WCHAR *text, int n, int score)
+{
+    if (!list || !text || n < 0)
+        return LB_ERR;
+    WCHAR *copy = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
+    if (!copy)
+        return LB_ERRSPACE;
+    memcpy(copy, text, (size_t)n * sizeof(WCHAR));
+    copy[n] = 0;
+    int item = (int)SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)copy);
+    mem_free(copy);
+    if (item >= 0)
+        SendMessageW(list, LB_SETITEMDATA, item, score < 0 ? 0 : (LPARAM)CLAMPI(score, 0, 100) + 1);
+    return item;
+}
+
+static bool panel_list_text(HWND list, Str *text)
+{
+    if (!list || !text)
+        return false;
+    text->n = 0;
+    int count = (int)SendMessageW(list, LB_GETCOUNT, 0, 0);
+    for (int i = 0; i < count; ++i) {
+        int n = (int)SendMessageW(list, LB_GETTEXTLEN, i, 0);
+        if (n < 0)
+            return false;
+        WCHAR *line = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
+        if (!line)
+            return false;
+        SendMessageW(list, LB_GETTEXT, i, (LPARAM)line);
+        bool ok = (!i || str_append_checked(text, L"\r\n\r\n", 4)) && str_append_checked(text, line, n);
+        mem_free(line);
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+static void panel_list_add_paragraphs(HWND list, const WCHAR *source, int length)
+{
+    if (!list || !source || length <= 0) {
+        panel_list_add(list, L"", 0, -1);
+        return;
+    }
+    WCHAR *joined = mem_alloc(((size_t)length * 2 + 1) * sizeof(WCHAR));
+    if (!joined)
+        return;
+    WCHAR *p = joined;
+    for (int i = 0; i < length; ++i)
+        *p++ = source[i];
+    *p = 0;
+    ocr_translate_join_lines(joined, joined + length + 1);
+    WCHAR *normalized = joined + length + 1;
+    WCHAR *at = normalized;
+    while (*at) {
+        while (*at == L'\r' || *at == L'\n') at++;
+        if (!*at) break;
+        WCHAR *begin = at;
+        while (*at) {
+            if (*at != L'\r' && *at != L'\n') { at++; continue; }
+            WCHAR *breaks = at;
+            int count = 0;
+            while (*at == L'\r' || *at == L'\n') { at++; count++; }
+            if (count >= 2) {
+                panel_list_add(list, begin, (int)(breaks - begin), -1);
+                begin = at;
+                break;
+            }
+        }
+        if (!*at && begin < at)
+            panel_list_add(list, begin, (int)(at - begin), -1);
+    }
+    if (!SendMessageW(list, LB_GETCOUNT, 0, 0))
+        panel_list_add(list, L"", 0, -1);
+    mem_free(joined);
+}
+
+static void panel_rows_load(const OcrOut *rows)
+{
+    panel_list_reset(U.list);
+    panel_list_reset(U.source_list);
+    if (U.as_table) {
+        panel_layout();
+        return;
+    }
+    if (U.translated) {
+        panel_list_add_paragraphs(U.source_list, U.original.p, U.original.n);
+        panel_list_add_paragraphs(U.list, U.plain.p, U.plain.n);
+    } else if (rows && rows->n > 0 && rows->line && rows->chars.p) {
+        for (int i = 0; i < rows->n; ++i) {
+            const OcrLine *line = &rows->line[i];
+            int score = (int)lroundf(line->score * 100.f);
+            panel_list_add(U.list, rows->chars.p + line->text, line->len, score);
+        }
+    } else {
+        panel_list_add_paragraphs(U.list, U.plain.p, U.plain.n);
+    }
+    U.hover_item = -1;
+    U.hover_list = NULL;
+    U.active_list = U.translated && U.show_bilingual ? U.source_list : U.list;
+    panel_update_copy();
+    panel_layout();
+}
+
+static bool panel_rebuild_ocr_text(void)
+{
+    int count = (int)SendMessageW(U.list, LB_GETCOUNT, 0, 0);
+    if (!U.image_text.n || count != U.image_text.n || !U.image_text.line)
+        return false;
+    OcrLine *lines = mem_alloc((size_t)count * sizeof *lines);
+    if (!lines)
+        return false;
+    memcpy(lines, U.image_text.line, (size_t)count * sizeof *lines);
+    Str chars = {0};
+    for (int i = 0; i < count; ++i) {
+        int n = (int)SendMessageW(U.list, LB_GETTEXTLEN, i, 0);
+        WCHAR *line = n >= 0 ? mem_alloc(((size_t)n + 1) * sizeof(WCHAR)) : NULL;
+        if (!line) { mem_free(lines); str_free(&chars); return false; }
+        SendMessageW(U.list, LB_GETTEXT, i, (LPARAM)line);
+        lines[i].text = chars.n;
+        lines[i].len = n;
+        bool ok = str_append_checked(&chars, line, n);
+        mem_free(line);
+        if (!ok) { mem_free(lines); str_free(&chars); return false; }
+    }
+    mem_free(U.image_text.line);
+    str_free(&U.image_text.chars);
+    U.image_text.line = lines;
+    U.image_text.chars = chars;
+    U.plain.n = 0;
+    return ocr_text(&U.image_text, L' ', &U.plain);
+}
+
+static void panel_tooltip_hide(void)
+{
+    if (!U.tip)
+        return;
+    TTTOOLINFOW tool = {sizeof tool, TTF_TRACK, U.panel, 1};
+    SendMessageW(U.tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&tool);
+    KillTimer(U.panel, TIMER_ROW_TIP);
+}
+
+static void panel_tooltip_show(HWND list, int item)
+{
+    if (!U.tip || !list || item < 0)
+        return;
+    int n = (int)SendMessageW(list, LB_GETTEXTLEN, item, 0);
+    if (n < 0 || n >= 2048)
+        return;
+    WCHAR *text = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
+    if (!text)
+        return;
+    SendMessageW(list, LB_GETTEXT, item, (LPARAM)text);
+    text[n] = 0;
+    str_free(&U.tip_text);
+    U.tip_text = (Str){text, n, n + 1};
+    TTTOOLINFOW tool = {sizeof tool, TTF_TRACK | TTF_TRANSPARENT, U.panel, 1};
+    tool.lpszText = U.tip_text.p;
+    SendMessageW(U.tip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&tool);
+    POINT p;
+    if (GetCursorPos(&p)) {
+        SendMessageW(U.tip, TTM_TRACKPOSITION, 0, MAKELONG(p.x + px(14), p.y + px(18)));
+        SendMessageW(U.tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&tool);
+    }
+}
+
+static int panel_list_hit(HWND list, LPARAM point)
+{
+    LRESULT hit = SendMessageW(list, LB_ITEMFROMPOINT, 0, point);
+    int item = LOWORD(hit);
+    return HIWORD(hit) || item >= SendMessageW(list, LB_GETCOUNT, 0, 0) ? -1 : item;
+}
+
+static LRESULT CALLBACK panel_list_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    WNDPROC original = h == U.list ? U.list_original : U.source_list_original;
+    if (msg == WM_MOUSEMOVE) {
+        if (!U.list_tracking) {
+            TRACKMOUSEEVENT track = {sizeof track, TME_LEAVE, h, HOVER_DEFAULT};
+            U.list_tracking = TrackMouseEvent(&track) != FALSE;
+        }
+        U.active_list = h;
+        int hit = panel_list_hit(h, lp);
+        if (U.hover_list != h || U.hover_item != hit) {
+            if (U.hover_list && U.hover_item >= 0)
+                InvalidateRect(U.hover_list, NULL, FALSE);
+            U.hover_list = h;
+            U.hover_item = hit;
+            InvalidateRect(h, NULL, FALSE);
+            panel_tooltip_hide();
+            if (hit >= 0)
+                SetTimer(U.panel, TIMER_ROW_TIP, 600, NULL);
+        }
+    } else if (msg == WM_MOUSELEAVE) {
+        U.list_tracking = false;
+        if (U.hover_list == h) {
+            U.hover_list = NULL;
+            U.hover_item = -1;
+            InvalidateRect(h, NULL, FALSE);
+        }
+        panel_tooltip_hide();
+    } else if (msg == WM_LBUTTONUP) {
+        int hit = panel_list_hit(h, lp);
+        RECT rc;
+        GetClientRect(h, &rc);
+        bool copy = hit >= 0 && LOWORD(lp) >= rc.right - px(30);
+        LRESULT result = original ? CallWindowProcW(original, h, msg, wp, lp) : DefWindowProcW(h, msg, wp, lp);
+        if (copy) {
+            U.active_list = h;
+            SendMessageW(U.panel, WM_APP_ROW_COPY, (WPARAM)hit, (LPARAM)h);
+        } else if (hit < 0) {
+            SendMessageW(h, LB_SETCURSEL, -1, 0);
+            U.active_list = h;
+            panel_update_copy();
+            InvalidateRect(h, NULL, FALSE);
+        }
+        return result;
+    } else if (msg == WM_LBUTTONDBLCLK) {
+        int hit = panel_list_hit(h, lp);
+        if (hit >= 0) {
+            SendMessageW(U.panel, WM_APP_ROW_EDIT, (WPARAM)hit, (LPARAM)h);
+            return 0;
+        }
+    } else if (msg == WM_KEYDOWN && wp == VK_F2) {
+        int hit = (int)SendMessageW(h, LB_GETCURSEL, 0, 0);
+        if (hit >= 0)
+            SendMessageW(U.panel, WM_APP_ROW_EDIT, (WPARAM)hit, (LPARAM)h);
+        return 0;
+    } else if (msg == WM_KEYUP) {
+        LRESULT result = original ? CallWindowProcW(original, h, msg, wp, lp) : DefWindowProcW(h, msg, wp, lp);
+        panel_update_copy();
+        return result;
+    } else if (msg == WM_SETCURSOR) {
+        POINT p;
+        RECT rc;
+        if (GetCursorPos(&p)) {
+            ScreenToClient(h, &p);
+            GetClientRect(h, &rc);
+            if (p.x >= rc.right - px(30)) {
+                SetCursor(LoadCursorW(NULL, IDC_HAND));
+                return TRUE;
+            }
+        }
+    }
+    return original ? CallWindowProcW(original, h, msg, wp, lp) : DefWindowProcW(h, msg, wp, lp);
+}
+
+static LRESULT CALLBACK row_edit_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_KEYDOWN && wp == VK_RETURN) {
+        row_edit_finish(true);
+        return 0;
+    }
+    if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {
+        row_edit_finish(false);
+        return 0;
+    }
+    if (msg == WM_KILLFOCUS) {
+        PostMessageW(U.panel, WM_APP_ROW_COMMIT, 0, (LPARAM)h);
+    }
+    return U.row_edit_original ? CallWindowProcW(U.row_edit_original, h, msg, wp, lp) : DefWindowProcW(h, msg, wp, lp);
+}
+
+static void panel_row_edit_begin(HWND list, int item)
+{
+    if (!list || item < 0)
+        return;
+    if (U.row_edit)
+        row_edit_finish(true);
+    RECT r;
+    if (SendMessageW(list, LB_GETITEMRECT, item, (LPARAM)&r) == LB_ERR)
+        return;
+    MapWindowPoints(list, U.panel, (POINT *)&r, 2);
+    int n = (int)SendMessageW(list, LB_GETTEXTLEN, item, 0);
+    WCHAR *text = n >= 0 ? mem_alloc(((size_t)n + 1) * sizeof(WCHAR)) : NULL;
+    if (!text)
+        return;
+    SendMessageW(list, LB_GETTEXT, item, (LPARAM)text);
+    U.edit_list = list;
+    U.edit_index = item;
+    U.row_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", text,
+                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+                                 r.left + px(4), r.top, MAXI(px(80), r.right - r.left - px(36)), r.bottom - r.top,
+                                 U.panel, (HMENU)(INT_PTR)ID_ROW_EDIT, GetModuleHandleW(NULL), NULL);
+    mem_free(text);
+    if (!U.row_edit)
+        return;
+    U.row_edit_original = (WNDPROC)SetWindowLongPtrW(U.row_edit, GWLP_WNDPROC, (LONG_PTR)row_edit_proc);
+    SendMessageW(U.row_edit, WM_SETFONT, (WPARAM)U.font, FALSE);
+    SendMessageW(U.row_edit, EM_SETSEL, 0, GetWindowTextLengthW(U.row_edit));
+    SetFocus(U.row_edit);
+    SetWindowPos(U.row_edit, (HWND)0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+}
+
+static void panel_row_edit_commit(void)
+{
+    HWND list = U.edit_list;
+    int item = U.edit_index;
+    if (!list || item < 0 || !U.row_edit)
+        return;
+    int n = GetWindowTextLengthW(U.row_edit);
+    WCHAR *text = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
+    if (!text)
+        return;
+    GetWindowTextW(U.row_edit, text, n + 1);
+    LPARAM data = SendMessageW(list, LB_GETITEMDATA, item, 0);
+    int inserted = (int)SendMessageW(list, LB_INSERTSTRING, item, (LPARAM)text);
+    if (inserted >= 0) {
+        SendMessageW(list, LB_SETITEMDATA, inserted, data);
+        SendMessageW(list, LB_DELETESTRING, item + 1, 0);
+        SendMessageW(list, LB_SETCURSEL, inserted, 0);
+        if (list == U.list && !U.translated) {
+            if (!panel_rebuild_ocr_text())
+                panel_list_text(U.list, &U.plain);
+        } else if (list == U.source_list) {
+            panel_list_text(U.source_list, &U.original);
+        } else {
+            panel_list_text(U.list, &U.plain);
+        }
+        U.edited = true;
+        U.active_list = list;
+        panel_status(NULL);
+        panel_update_copy();
+        InvalidateRect(U.panel, NULL, FALSE);
+    }
+    mem_free(text);
+}
+
+static void row_edit_finish(bool commit)
+{
+    HWND h = U.row_edit;
+    if (!h)
+        return;
+    if (commit)
+        panel_row_edit_commit();
+    U.row_edit = NULL;
+    if (GetFocus() == h && U.edit_list)
+        SetFocus(U.edit_list);
+    DestroyWindow(h);
+    U.edit_list = NULL;
+    U.edit_index = -1;
+}
+
+static int panel_selected_index(void)
+{
+    HWND list = U.active_list;
+    if (!list || !IsWindowVisible(list))
+        list = U.translated && U.show_bilingual ? U.source_list : U.list;
+    return U.as_table || !list ? LB_ERR : (int)SendMessageW(list, LB_GETCURSEL, 0, 0);
+}
+
+static void panel_update_copy(void)
+{
+    if (!U.copy)
+        return;
+    int selected = panel_selected_index();
+    WCHAR label[64];
+    if (selected >= 0)
+        wsprintfW(label, T(OCR_COPY_SELECTED), 1);
+    else
+        lstrcpynW(label, U.translated && !U.as_table ? T(OCR_COPY_TRANSLATED) : T(OCR_COPY_ALL), COUNTOF(label));
+    SetWindowTextW(U.copy, label);
+}
+
+static void panel_button_metrics(int widths[5], bool visible[5])
+{
+    bool expanded = !U.collapsed;
+    widths[0] = px(106), widths[1] = px(84), widths[2] = px(90), widths[3] = px(70), widths[4] = px(96);
+    visible[0] = expanded && U.show_copy;
+    visible[1] = expanded && U.show_translate;
+    visible[2] = expanded && U.translated && !U.as_table;
+    visible[3] = expanded && U.show_table;
+    visible[4] = expanded && U.show_mark;
+}
+
+static int panel_footer_min_width(void)
+{
+    int widths[5], count = 0, total = 0;
+    bool visible[5];
+    panel_button_metrics(widths, visible);
+    for (int i = 0; i < 5; ++i)
+        if (visible[i]) {
+            total += widths[i];
+            count++;
+        }
+    return count ? total + px(8) * count + px(18) + px(10) + px(72) : 0;
+}
+
+static void panel_table_reflow(void)
+{
+    if (!U.table_list || !U.table_col_count || !IsWindow(U.table_list))
+        return;
+    RECT rc;
+    GetClientRect(U.table_list, &rc);
+    int width = rc.right - rc.left;
+    if (width <= 0 || width == U.table_layout_width)
+        return;
+    U.table_layout_width = width;
+
+    int preferred = 0;
+    for (int c = 0; c < U.table_col_count; c++)
+        preferred += U.table_col_preferred[c];
+    int min_width = px(64);
+    int share = width / U.table_col_count;
+    int at = 0;
+    for (int c = 0; c < U.table_col_count; c++) {
+        int col = U.table_col_preferred[c];
+        if (preferred > width)
+            col = MINI(col, MAXI(min_width, share));
+        U.table_col_width[c] = MAXI(px(24), col);
+        at += U.table_col_width[c];
+    }
+    U.table_px = at;
+    SendMessageW(U.table_list, LB_SETHORIZONTALEXTENT, 0, at);
+
+    HDC dc = GetDC(U.table_list);
+    HGDIOBJ old_font = SelectObject(dc, U.font);
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    int line_height = MAXI(tm.tmHeight + tm.tmExternalLeading, px(1));
+    int count = (int)SendMessageW(U.table_list, LB_GETCOUNT, 0, 0);
+    for (int row_index = 0; row_index < count; row_index++) {
+        int n = (int)SendMessageW(U.table_list, LB_GETTEXTLEN, row_index, 0);
+        WCHAR row_buffer[4096];
+        bool row_allocated = false;
+        WCHAR *row = n >= 0 && n < COUNTOF(row_buffer) ? row_buffer : n >= 0 ? mem_alloc(((size_t)n + 1) * sizeof(WCHAR)) : NULL;
+        int row_height = line_height + px(8);
+        if (row) {
+            row_allocated = row != row_buffer;
+            SendMessageW(U.table_list, LB_GETTEXT, row_index, (LPARAM)row);
+            const WCHAR *p = row, *end = row + n;
+            for (int c = 0; c < U.table_col_count; c++) {
+                const WCHAR *q = p;
+                while (q < end && *q != L'\t')
+                    q++;
+                RECT cell = {0, 0, MAXI(px(1), U.table_col_width[c] - px(14)), 0};
+                int chars = (int)(q - p);
+                DrawTextW(dc, p, chars, &cell, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT | DT_EDITCONTROL);
+                row_height = MAXI(row_height, cell.bottom - cell.top + px(8));
+                p = q < end ? q + 1 : end;
+            }
+            if (row_allocated)
+                mem_free(row);
+        }
+        SendMessageW(U.table_list, LB_SETITEMHEIGHT, row_index, row_height);
+    }
+    SelectObject(dc, old_font);
+    ReleaseDC(U.table_list, dc);
+    InvalidateRect(U.table_list, NULL, FALSE);
 }
 
 static void panel_layout(void)
 {
+    if (!U.panel)
+        return;
     RECT rc;
     GetClientRect(U.panel, &rc);
-    int bh = px(26), by = rc.bottom - px(44) + (px(44) - bh) / 2;
-    int widths[] = {px(84), px(72), px(104), px(84)};
-    HWND buttons[] = {U.copy, U.table, U.mark, U.translate};
-    int gap = px(8), x = rc.right - gap;
-    if (U.copy) ShowWindow(U.copy, !U.collapsed && U.show_copy ? SW_SHOWNA : SW_HIDE);
-    if (U.table) ShowWindow(U.table, !U.collapsed && U.show_table ? SW_SHOWNA : SW_HIDE);
-    if (U.mark) ShowWindow(U.mark, !U.collapsed && U.show_mark ? SW_SHOWNA : SW_HIDE);
-    if (U.translate) ShowWindow(U.translate, !U.collapsed && U.show_translate ? SW_SHOWNA : SW_HIDE);
+    int gap = px(8), header = px(32), footer_h = px(40);
+    int footer_top = rc.bottom - footer_h;
+    bool expanded = !U.collapsed;
+    bool table = expanded && U.as_table && U.result_ready;
+    bool table_preview = table && !U.as_md;
+    bool table_markdown = table && U.as_md;
+    bool bilingual = expanded && U.translated && U.show_bilingual && !U.as_table;
+    bool show_list = expanded && U.result_ready && !U.as_table;
+    if (U.view)
+        SetWindowTextW(U.view, U.show_bilingual ? T(OCR_TRANSLATION_ONLY) : T(OCR_BILINGUAL));
+    if (U.translate)
+        SetWindowTextW(U.translate, U.translated && !U.as_table ? T(OCR_RETRANSLATE) : U.translated ? T(OCR_ORIGINAL) : T(OCR_TRANSLATE));
+    if (U.source_label) SetWindowTextW(U.source_label, T(OCR_ORIGINAL));
+    if (U.translated_label) SetWindowTextW(U.translated_label, T(OCR_TRANSLATION_LABEL));
+
+    if (U.title) ShowWindow(U.title, expanded ? SW_SHOWNA : SW_HIDE);
+    if (U.close) ShowWindow(U.close, expanded ? SW_SHOWNA : SW_HIDE);
+    if (U.view) ShowWindow(U.view, expanded && U.translated && !U.as_table ? SW_SHOWNA : SW_HIDE);
     if (U.fold) {
-        if (U.collapsed)
-            SetWindowPos(U.fold, HWND_TOP, 0, 0, rc.right, rc.bottom, SWP_NOACTIVATE);
-        else
-            SetWindowPos(U.fold, NULL, gap, px(4), px(156), bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (U.collapsed) {
+            SetWindowPos(U.fold, HWND_TOP, 0, 0, px(110), px(28), SWP_NOACTIVATE);
+        } else {
+            SetWindowPos(U.fold, NULL, rc.right - gap - px(24) - px(28), px(3), px(24), px(24), SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowTextW(U.fold, L"^");
+        }
+        ShowWindow(U.fold, SW_SHOWNA);
     }
-    for (int i = 0; i < (int)(sizeof buttons / sizeof buttons[0]); i++) {
-        if (!buttons[i] || !IsWindowVisible(buttons[i]))
+    if (U.close && expanded)
+        SetWindowPos(U.close, NULL, rc.right - gap - px(22), px(3), px(22), px(24), SWP_NOZORDER | SWP_NOACTIVATE);
+    if (U.title && expanded)
+        SetWindowPos(U.title, NULL, gap, px(3), MAXI(px(80), rc.right - gap * 4 - px(52)), px(24), SWP_NOZORDER | SWP_NOACTIVATE);
+
+    HWND buttons[] = {U.copy, U.translate, U.view, U.table, U.mark};
+    int widths[5];
+    bool visible[5];
+    panel_button_metrics(widths, visible);
+    int x = rc.right - gap - px(18), by = footer_top + (footer_h - px(28)) / 2;
+    for (int i = 0; i < (int)COUNTOF(buttons); ++i) {
+        if (!buttons[i])
+            continue;
+        ShowWindow(buttons[i], visible[i] ? SW_SHOWNA : SW_HIDE);
+        if (!visible[i])
             continue;
         x -= widths[i];
-        SetWindowPos(buttons[i], NULL, x, by, widths[i], bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(buttons[i], HWND_TOP, x, by, widths[i], px(28), SWP_NOACTIVATE);
         x -= gap;
     }
-    U.status_right = x;
+    U.status_right = MAXI(gap, x);
+
+    int top = header + gap, bottom = footer_top - gap, content_w = rc.right - gap * 2;
     if (U.edit)
-        SetWindowPos(U.edit, NULL, px(10), px(36), rc.right - px(10) - 1, rc.bottom - px(44) - px(36),
-                     SWP_NOZORDER | SWP_NOACTIVATE | (U.collapsed ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
-    RECT bar = {0, rc.bottom - px(44), rc.right, rc.bottom};
+        SetWindowPos(U.edit, HWND_TOP, gap, top, content_w, MAXI(0, bottom - top),
+                     SWP_NOACTIVATE | (table_markdown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    if (U.table_list)
+        SetWindowPos(U.table_list, HWND_TOP, gap, top, content_w, MAXI(0, bottom - top),
+                     SWP_NOACTIVATE | (table_preview ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    panel_table_reflow();
+    if (U.list) {
+        if (show_list && !bilingual) {
+            SetWindowPos(U.list, HWND_TOP, gap, top, content_w, MAXI(0, bottom - top), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        } else if (bilingual) {
+            int col_gap = gap;
+            int col_w = (content_w - col_gap) / 2;
+            int label_h = px(20);
+            if (U.source_list) {
+                SetWindowPos(U.source_list, HWND_TOP, gap, top + label_h, col_w, MAXI(0, bottom - top - label_h), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                SetWindowPos(U.list, HWND_TOP, gap + col_w + col_gap, top + label_h, col_w, MAXI(0, bottom - top - label_h), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                if (U.source_label) SetWindowPos(U.source_label, HWND_TOP, gap, top, col_w, label_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                if (U.translated_label) SetWindowPos(U.translated_label, HWND_TOP, gap + col_w + col_gap, top, col_w, label_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+        } else {
+            ShowWindow(U.list, SW_HIDE);
+        }
+    }
+    if (U.source_list && !bilingual)
+        ShowWindow(U.source_list, SW_HIDE);
+    if (U.source_label && !bilingual)
+        ShowWindow(U.source_label, SW_HIDE);
+    if (U.translated_label && !bilingual)
+        ShowWindow(U.translated_label, SW_HIDE);
+    if (U.row_edit && U.edit_list) {
+        RECT item, list_rc;
+        if (SendMessageW(U.edit_list, LB_GETITEMRECT, U.edit_index, (LPARAM)&item) != LB_ERR) {
+            MapWindowPoints(U.edit_list, U.panel, (POINT *)&item, 2);
+            GetClientRect(U.edit_list, &list_rc);
+            SetWindowPos(U.row_edit, HWND_TOP, item.left + px(4), item.top,
+                         MAXI(px(80), item.right - item.left - px(36)), item.bottom - item.top, SWP_NOACTIVATE);
+        }
+    }
+    if (U.grip) {
+        SetWindowPos(U.grip, HWND_TOP, rc.right - px(18), rc.bottom - px(18), px(16), px(16), SWP_NOACTIVATE);
+        ShowWindow(U.grip, expanded ? SW_SHOWNA : SW_HIDE);
+    }
+    panel_update_copy();
+    RECT bar = {0, footer_top, rc.right, rc.bottom};
+    InvalidateRect(U.panel, NULL, FALSE);
     InvalidateRect(U.panel, &bar, FALSE);
 }
 
@@ -1466,29 +2160,46 @@ static void panel_paint(HWND h)
 {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(h, &ps);
-    RECT rc, bar;
+    RECT rc, header, footer;
     GetClientRect(h, &rc);
-    bar = rc;
-    bar.top = rc.bottom - px(44);
-    rc.bottom = bar.top;
-    FillRect(dc, &rc, U.white);
-    HBRUSH grey = CreateSolidBrush(RGB(243, 243, 243)), line = CreateSolidBrush(RGB(222, 222, 222));
-    FillRect(dc, &bar, grey);
-    RECT top = bar;
-    top.bottom = top.top + 1;
-    FillRect(dc, &top, line);
-    GetClientRect(h, &rc);
-    FrameRect(dc, &rc, line);
-    DeleteObject(grey);
-    DeleteObject(line);
-    if (U.status) {
-        HGDIOBJ old = SelectObject(dc, U.font);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(110, 110, 110));
-        RECT r = {px(12), bar.top, MAXI(px(12), U.status_right), bar.bottom};
-        DrawTextW(dc, U.status, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-        SelectObject(dc, old);
+    header = rc;
+    header.bottom = MINI(rc.bottom, px(32));
+    footer = rc;
+    footer.top = MAXI(0, rc.bottom - px(40));
+    HBRUSH white = CreateSolidBrush(RGB(255, 255, 255));
+    HBRUSH pale = CreateSolidBrush(RGB(248, 249, 251));
+    HBRUSH border = CreateSolidBrush(RGB(229, 231, 235));
+    FillRect(dc, &rc, white);
+    FillRect(dc, &header, pale);
+    FillRect(dc, &footer, pale);
+    RECT rule = {0, header.bottom - 1, rc.right, header.bottom};
+    FillRect(dc, &rule, border);
+    rule.top = footer.top;
+    rule.bottom = footer.top + 1;
+    FillRect(dc, &rule, border);
+    RECT frame = rc;
+    FrameRect(dc, &frame, border);
+    if (!U.collapsed) {
+        const WCHAR *text = U.status;
+        WCHAR summary[64];
+        if (!text && U.edited)
+            text = T(OCR_EDITED);
+        if (!text) {
+            wsprintfW(summary, T(OCR_SELECTED_COUNT), panel_selected_index() >= 0 ? 1 : 0);
+            text = summary;
+        }
+        if (text) {
+            HGDIOBJ old = SelectObject(dc, U.fold_font ? U.fold_font : U.font);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, U.status ? RGB(150, 80, 20) : RGB(110, 116, 124));
+            RECT r = {px(10), footer.top, MAXI(px(10), U.status_right), footer.bottom};
+            DrawTextW(dc, text, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            SelectObject(dc, old);
+        }
     }
+    DeleteObject(white);
+    DeleteObject(pale);
+    DeleteObject(border);
     EndPaint(h, &ps);
 }
 
@@ -1501,6 +2212,7 @@ static void job_drop(Wire *w)
 
 static void panel_hide(bool by_user)
 {
+    row_edit_finish(true);
     image_clear();
     job_drop(U.next_panel);
     U.next_panel = NULL;
@@ -1509,27 +2221,76 @@ static void panel_hide(bool by_user)
     if (!U.panel || !IsWindowVisible(U.panel))
         return;
     ShowWindow(U.panel, SW_HIDE);
+    if (IsWindow(U.owner))
+        InvalidateRect(U.owner, NULL, FALSE);
     if (by_user && IsWindow(U.owner))
         SetForegroundWindow(U.owner); /* the keyboard back to the capture */
 }
 
 /* the whole text to the clipboard, and the capture is done. When the clipboard cannot be
  * had, the panel stays with its text for another try. */
+static bool panel_list_get(HWND list, int item, Str *out)
+{
+    if (!list || item < 0 || !out)
+        return false;
+    int n = (int)SendMessageW(list, LB_GETTEXTLEN, item, 0);
+    WCHAR *text = n >= 0 ? mem_alloc(((size_t)n + 1) * sizeof(WCHAR)) : NULL;
+    if (!text)
+        return false;
+    SendMessageW(list, LB_GETTEXT, item, (LPARAM)text);
+    bool ok = str_append_checked(out, text, n);
+    mem_free(text);
+    return ok;
+}
+
+static void panel_copy_row(HWND list, int item)
+{
+    row_edit_finish(true);
+    Str text = {0};
+    if (!panel_list_get(list, item, &text) || !text.n) {
+        str_free(&text);
+        return;
+    }
+    if (clip_put_text(U.panel, text.p))
+        panel_status(T(OCR_COPIED));
+    else
+        notice_show(T(COPY_FAILED), NULL, 3000);
+    str_free(&text);
+}
+
 static void panel_copy(void)
 {
-    if (!U.edit || !IsWindowEnabled(U.copy))
+    if (!U.copy || !IsWindowEnabled(U.copy))
         return;
-    int n = GetWindowTextLengthW(U.edit);
-    if (n <= 0)
+    row_edit_finish(true);
+    Str text = {0};
+    if (U.as_table) {
+        int n = U.edit ? GetWindowTextLengthW(U.edit) : 0;
+        WCHAR *value = n > 0 ? mem_alloc(((size_t)n + 1) * sizeof(WCHAR)) : NULL;
+        if (value) {
+            GetWindowTextW(U.edit, value, n + 1);
+            str_addn(&text, value, n);
+            mem_free(value);
+        }
+    } else {
+        HWND list = U.active_list && IsWindowVisible(U.active_list) ? U.active_list :
+                    U.translated && U.show_bilingual ? U.source_list : U.list;
+        int selected = list ? (int)SendMessageW(list, LB_GETCURSEL, 0, 0) : LB_ERR;
+        if (selected >= 0)
+            panel_list_get(list, selected, &text);
+        else if (U.translated && U.plain.n)
+            str_addn(&text, U.plain.p, U.plain.n);
+        else
+            str_addn(&text, U.plain.p, U.plain.n);
+    }
+    if (!text.n) {
+        str_free(&text);
         return;
-    WCHAR *t = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
-    if (!t)
-        return;
-    GetWindowTextW(U.edit, t, n + 1);
+    }
     N.at.x = (U.at.left + U.at.right) / 2, N.at.y = (U.at.top + U.at.bottom) / 2;
-    if (!clip_put_text(U.panel, t)) {
+    if (!clip_put_text(U.panel, text.p)) {
         notice_show(T(COPY_FAILED), NULL, 3000);
-        mem_free(t);
+        str_free(&text);
         return;
     }
     panel_hide(false);
@@ -1541,99 +2302,392 @@ static void panel_copy(void)
         ipc_call(U.daemon, COUNTOF(argv), argv, &reply);
         str_free(&reply);
     }
-    notice_show(T(OCR_COPIED), t, 1300);
-    mem_free(t);
+    notice_show(T(OCR_COPIED), text.p, 1300);
+    str_free(&text);
+}
+
+static void panel_draw_copy_icon(HDC dc, RECT r)
+{
+    int w = r.right - r.left, h = r.bottom - r.top;
+    int old_mode = SetBkMode(dc, TRANSPARENT);
+    HPEN pen = CreatePen(PS_SOLID, 1, RGB(90, 98, 108));
+    HGDIOBJ old = SelectObject(dc, pen);
+    HGDIOBJ brush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
+    Rectangle(dc, r.left + w / 3, r.top + h / 5, r.right - w / 5, r.bottom - h / 4);
+    Rectangle(dc, r.left + w / 5, r.top + h / 3, r.right - w / 3, r.bottom - h / 6);
+    SelectObject(dc, brush);
+    SelectObject(dc, old);
+    DeleteObject(pen);
+    SetBkMode(dc, old_mode);
+}
+
+static void panel_draw_table_item(const DRAWITEMSTRUCT *d)
+{
+    bool selected = (d->itemState & ODS_SELECTED) != 0;
+    HGDIOBJ old_brush = SelectObject(d->hDC, GetStockObject(DC_BRUSH));
+    COLORREF old_brush_color = SetDCBrushColor(d->hDC, selected ? RGB(226, 239, 255) : RGB(255, 255, 255));
+    FillRect(d->hDC, &d->rcItem, GetStockObject(DC_BRUSH));
+    SetDCBrushColor(d->hDC, old_brush_color);
+    SelectObject(d->hDC, old_brush);
+    int n = (int)SendMessageW(d->hwndItem, LB_GETTEXTLEN, d->itemID, 0);
+    WCHAR row_buffer[4096];
+    bool row_allocated = false;
+    WCHAR *row = n >= 0 && n < COUNTOF(row_buffer) ? row_buffer : n >= 0 ? mem_alloc(((size_t)n + 1) * sizeof(WCHAR)) : NULL;
+    if (row) {
+        row_allocated = row != row_buffer;
+        SendMessageW(d->hwndItem, LB_GETTEXT, d->itemID, (LPARAM)row);
+        HGDIOBJ old_font = SelectObject(d->hDC, U.font);
+        int old_mode = SetBkMode(d->hDC, TRANSPARENT);
+        COLORREF old_color = SetTextColor(d->hDC, RGB(32, 32, 32));
+        HGDIOBJ old_pen = SelectObject(d->hDC, GetStockObject(DC_PEN));
+        COLORREF old_pen_color = SetDCPenColor(d->hDC, RGB(224, 228, 233));
+        int x = d->rcItem.left;
+        const WCHAR *p = row, *end = row + n;
+        for (int c = 0; c < U.table_col_count; c++) {
+            const WCHAR *q = p;
+            while (q < end && *q != L'\t')
+                q++;
+            RECT cell = {x + px(7), d->rcItem.top + px(4), x + U.table_col_width[c] - px(7), d->rcItem.bottom - px(4)};
+            DrawTextW(d->hDC, p, (int)(q - p), &cell,
+                      DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
+            x += U.table_col_width[c];
+            if (c + 1 < U.table_col_count) {
+                MoveToEx(d->hDC, x, d->rcItem.top, NULL);
+                LineTo(d->hDC, x, d->rcItem.bottom);
+            }
+            p = q < end ? q + 1 : end;
+        }
+        MoveToEx(d->hDC, d->rcItem.left, d->rcItem.bottom - 1, NULL);
+        LineTo(d->hDC, d->rcItem.right, d->rcItem.bottom - 1);
+        SetDCPenColor(d->hDC, old_pen_color);
+        SelectObject(d->hDC, old_pen);
+        SetTextColor(d->hDC, old_color);
+        SetBkMode(d->hDC, old_mode);
+        SelectObject(d->hDC, old_font);
+        if (row_allocated)
+            mem_free(row);
+    }
+    if (d->itemState & ODS_FOCUS)
+        DrawFocusRect(d->hDC, &d->rcItem);
+}
+
+static void panel_draw_item(const DRAWITEMSTRUCT *d)
+{
+    if (d->itemID == (UINT)-1) {
+        FillRect(d->hDC, &d->rcItem, U.white);
+        return;
+    }
+    if (d->hwndItem == U.table_list) {
+        panel_draw_table_item(d);
+        return;
+    }
+    int old_mode = SetBkMode(d->hDC, TRANSPARENT);
+    COLORREF old_color = SetTextColor(d->hDC, RGB(32, 32, 32));
+    bool selected = (d->itemState & ODS_SELECTED) != 0;
+    bool hover = U.hover_list == d->hwndItem && U.hover_item == (int)d->itemID;
+    COLORREF fill = selected ? RGB(226, 239, 255) : hover ? RGB(244, 246, 249) : RGB(255, 255, 255);
+    HBRUSH background = CreateSolidBrush(fill);
+    FillRect(d->hDC, &d->rcItem, background);
+    DeleteObject(background);
+    RECT text = d->rcItem;
+    int score = (int)d->itemData - 1;
+    if (score >= 0 && score < 70) {
+        HBRUSH yellow = CreateSolidBrush(RGB(231, 176, 42));
+        RECT dot = {text.left + px(7), text.top + (text.bottom - text.top - px(7)) / 2,
+                    text.left + px(14), text.top + (text.bottom - text.top + px(7)) / 2};
+        HGDIOBJ old = SelectObject(d->hDC, yellow);
+        Ellipse(d->hDC, dot.left, dot.top, dot.right, dot.bottom);
+        SelectObject(d->hDC, old);
+        DeleteObject(yellow);
+        text.left += px(20);
+    } else {
+        text.left += px(8);
+    }
+    RECT row;
+    SendMessageW(d->hwndItem, LB_GETITEMRECT, d->itemID, (LPARAM)&row);
+    if (hover) {
+        RECT action = {row.right - px(32), row.top + px(2), row.right - px(3), row.bottom - px(2)};
+        HBRUSH action_bg = CreateSolidBrush(RGB(232, 236, 242));
+        FillRect(d->hDC, &action, action_bg);
+        DeleteObject(action_bg);
+        panel_draw_copy_icon(d->hDC, action);
+        text.right = action.left - px(3);
+    }
+    int n = (int)SendMessageW(d->hwndItem, LB_GETTEXTLEN, d->itemID, 0);
+    WCHAR *label = n >= 0 ? mem_alloc(((size_t)n + 1) * sizeof(WCHAR)) : NULL;
+    if (label) {
+        SendMessageW(d->hwndItem, LB_GETTEXT, d->itemID, (LPARAM)label);
+        HGDIOBJ old = SelectObject(d->hDC, U.font);
+        DrawTextW(d->hDC, label, n, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(d->hDC, old);
+        mem_free(label);
+    }
+    if (d->itemState & ODS_FOCUS)
+        DrawFocusRect(d->hDC, &d->rcItem);
+    SetTextColor(d->hDC, old_color);
+    SetBkMode(d->hDC, old_mode);
+}
+
+static void panel_draw_button(const DRAWITEMSTRUCT *d)
+{
+    RECT r = d->rcItem;
+    bool disabled = (d->itemState & ODS_DISABLED) != 0;
+    bool pressed = (d->itemState & ODS_SELECTED) != 0;
+    bool hover = (d->itemState & ODS_HOTLIGHT) != 0;
+    bool primary = d->hwndItem == U.copy;
+    bool checked = (d->hwndItem == U.table && U.as_table) || (d->hwndItem == U.mark && U.as_md);
+    bool capsule = d->hwndItem == U.fold && U.collapsed;
+    COLORREF fill = primary ? (disabled ? RGB(190, 196, 203) : pressed ? RGB(0, 91, 166) : RGB(0, 120, 212)) :
+                    checked || capsule ? RGB(226, 239, 255) : pressed ? RGB(235, 241, 248) : hover ? RGB(245, 247, 250) : RGB(255, 255, 255);
+    COLORREF edge = primary ? fill : checked || capsule ? RGB(0, 120, 212) : RGB(209, 213, 219);
+    COLORREF ink = disabled ? RGB(130, 136, 144) : primary ? RGB(255, 255, 255) : checked || capsule ? RGB(0, 85, 160) : RGB(32, 32, 32);
+    HBRUSH background = CreateSolidBrush(fill), border = CreateSolidBrush(edge);
+    FillRect(d->hDC, &r, background);
+    FrameRect(d->hDC, &r, border);
+    DeleteObject(background);
+    DeleteObject(border);
+    if ((d->itemState & ODS_FOCUS) && !primary && !checked && !capsule) {
+        RECT focus = d->rcItem;
+        InflateRect(&focus, -px(3), -px(3));
+        HBRUSH focus_edge = CreateSolidBrush(RGB(0, 120, 212));
+        FrameRect(d->hDC, &focus, focus_edge);
+        DeleteObject(focus_edge);
+    }
+    WCHAR label[64];
+    GetWindowTextW(d->hwndItem, label, COUNTOF(label));
+    InflateRect(&r, -px(5), -px(2));
+    int old_mode = SetBkMode(d->hDC, TRANSPARENT);
+    COLORREF old_color = SetTextColor(d->hDC, ink);
+    HGDIOBJ old_font = SelectObject(d->hDC, d->hwndItem == U.fold ? U.fold_font : U.font);
+    DrawTextW(d->hDC, label, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(d->hDC, old_font);
+    SetTextColor(d->hDC, old_color);
+    SetBkMode(d->hDC, old_mode);
+}
+
+static LRESULT CALLBACK panel_grip_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_SETCURSOR) {
+        SetCursor(LoadCursorW(NULL, IDC_SIZENWSE));
+        return TRUE;
+    }
+    if (msg == WM_LBUTTONDOWN) {
+        GetWindowRect(U.panel, &U.resize_rect);
+        GetCursorPos(&U.resize_start);
+        U.resizing = true;
+        SetCapture(h);
+        return 0;
+    }
+    if (msg == WM_MOUSEMOVE && U.resizing && GetCapture() == h) {
+        POINT p;
+        if (GetCursorPos(&p)) {
+            MONITORINFO mi = {sizeof mi};
+            GetMonitorInfoW(MonitorFromWindow(U.panel, MONITOR_DEFAULTTONEAREST), &mi);
+            int max_w = MAXI(px(180), mi.rcMonitor.right - U.resize_rect.left - px(8));
+            int min_w = MINI(MAXI(px(300), panel_footer_min_width()), max_w);
+            int max_h = MAXI(px(180), mi.rcMonitor.bottom - U.resize_rect.top - px(8));
+            int w = CLAMPI(U.resize_rect.right - U.resize_rect.left + p.x - U.resize_start.x, min_w, max_w);
+            int hgt = CLAMPI(U.resize_rect.bottom - U.resize_rect.top + p.y - U.resize_start.y, px(180), max_h);
+            SetWindowPos(U.panel, NULL, U.resize_rect.left, U.resize_rect.top, w, hgt, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        return 0;
+    }
+    if (msg == WM_LBUTTONUP && U.resizing) {
+        U.resizing = false;
+        ReleaseCapture();
+        RECT r;
+        GetWindowRect(U.panel, &r);
+        U.pw = r.right - r.left;
+        U.ph = r.bottom - r.top;
+        U.user_sized = true;
+        panel_layout();
+        if (IsWindow(U.owner))
+            InvalidateRect(U.owner, NULL, FALSE);
+        return 0;
+    }
+    return U.grip_original ? CallWindowProcW(U.grip_original, h, msg, wp, lp) : DefWindowProcW(h, msg, wp, lp);
 }
 
 static LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
+    case WM_MEASUREITEM: {
+        MEASUREITEMSTRUCT *measure = (MEASUREITEMSTRUCT *)lp;
+        if (measure->CtlID == ID_TABLE_LIST) {
+            measure->itemHeight = px(29);
+            return TRUE;
+        }
+        return FALSE;
+    }
+    case WM_DRAWITEM: {
+        const DRAWITEMSTRUCT *d = (const DRAWITEMSTRUCT *)lp;
+        if (d->CtlID == ID_LIST || d->CtlID == ID_SOURCE_LIST || d->CtlID == ID_TABLE_LIST)
+            panel_draw_item(d);
+        else if (d->hwndItem == U.fold || d->hwndItem == U.close || d->hwndItem == U.view ||
+                 d->hwndItem == U.copy || d->hwndItem == U.table || d->hwndItem == U.mark || d->hwndItem == U.translate)
+            panel_draw_button(d);
+        else
+            return FALSE;
+        return TRUE;
+    }
     case WM_PAINT: panel_paint(h); return 0;
+    case WM_SIZE: panel_layout(); return 0;
+    case WM_TIMER:
+        if (wp == TIMER_ROW_TIP) {
+            KillTimer(h, TIMER_ROW_TIP);
+            panel_tooltip_show(U.hover_list, U.hover_item);
+            return 0;
+        }
+        break;
+    case WM_APP_ROW_COPY:
+        panel_copy_row((HWND)lp, (int)wp);
+        return 0;
+    case WM_APP_ROW_EDIT:
+        panel_row_edit_begin((HWND)lp, (int)wp);
+        return 0;
+    case WM_APP_ROW_COMMIT:
+        if (U.row_edit == (HWND)lp)
+            row_edit_finish(true);
+        return 0;
     case WM_ERASEBKGND: return 1;
     case WM_ACTIVATE:
-        if (LOWORD(wp) == WA_INACTIVE && !U.collapsed)
+        if (LOWORD(wp) == WA_INACTIVE && !U.collapsed) {
+            row_edit_finish(true);
             panel_set_collapsed(true);
+        }
         break;
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORSTATIC:
         SetBkColor((HDC)wp, RGB(255, 255, 255));
         return (LRESULT)U.white;
-    case WM_NCHITTEST: { /* only the expanded panel keeps its drag bar */
+    case WM_NCHITTEST: {
         POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
         RECT rc;
         ScreenToClient(h, &p);
         GetClientRect(h, &rc);
-        return !U.collapsed && p.y >= rc.bottom - px(44) ? HTCAPTION : HTCLIENT;
+        return !U.collapsed && p.y < px(32) && p.x < rc.right - px(58) ? HTCAPTION : HTCLIENT;
     }
     case WM_COMMAND:
         if (LOWORD(wp) == ID_COPY) {
             panel_copy();
         } else if (LOWORD(wp) == ID_PANEL_TOGGLE) {
             panel_set_collapsed(!U.collapsed);
+        } else if (LOWORD(wp) == ID_PANEL_CLOSE) {
+            panel_hide(true);
+        } else if (LOWORD(wp) == ID_VIEW) {
+            row_edit_finish(true);
+            U.show_bilingual = !U.show_bilingual;
+            U.active_list = U.show_bilingual ? U.source_list : U.list;
+            panel_layout();
+        } else if ((LOWORD(wp) == ID_LIST || LOWORD(wp) == ID_SOURCE_LIST) && HIWORD(wp) == LBN_SELCHANGE) {
+            U.active_list = (HWND)lp;
+            panel_update_copy();
+            InvalidateRect(U.panel, NULL, FALSE);
+        } else if (LOWORD(wp) == ID_EDIT && HIWORD(wp) == EN_CHANGE) {
+            U.edited = true;
+            panel_status(NULL);
         } else if (LOWORD(wp) == ID_TRANSLATE) {
             panel_translate();
         } else if (LOWORD(wp) == ID_TABLE || LOWORD(wp) == ID_MD) {
-            U.as_table = SendMessageW(U.table, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            U.as_md = SendMessageW(U.mark, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            if (LOWORD(wp) == ID_TABLE)
+                U.as_table = !U.as_table;
+            else
+                U.as_md = !U.as_md;
             U.show_mark = U.as_table;
-            panel_layout();
             if (U.as_table && U.as_md)
                 md_build();
+            panel_layout();
             edit_make();
+            InvalidateRect(U.table, NULL, TRUE);
+            InvalidateRect(U.mark, NULL, TRUE);
         } else if (LOWORD(wp) == IDCANCEL) {
             panel_hide(true);
         }
         return 0;
+    case WM_CLOSE:
+        panel_hide(true);
+        return 0;
     case WM_DESTROY: /* the capture window took it along */
+        panel_tooltip_hide();
+        if (U.tip) DestroyWindow(U.tip);
+        U.tip = NULL;
         U.panel = U.edit = U.copy = U.table = U.mark = U.translate = U.fold = NULL;
+        U.title = U.source_label = U.translated_label = U.close = U.view = NULL;
+        U.list = U.source_list = U.table_list = U.row_edit = U.grip = NULL;
+        U.active_list = U.hover_list = U.edit_list = NULL;
         return 0;
     }
     return DefWindowProcW(h, m, wp, lp);
 }
 
-/* Beside the selection: to its right, else to its left, else over its right part. As
- * wide as it wants to be where there is room for that, never in the selection's way. */
+/* Keep the action capsule in the OCR bounds; dock the expanded card at the bottom. */
 static void panel_move(void)
 {
     const RECT *sel = &U.at;
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(sel, MONITOR_DEFAULTTONEAREST), &mi);
-    const RECT *mon = &mi.rcMonitor;
-    int gap = px(8), least = U.collapsed ? px(180) : translate_installed() ? px(420) : px(340);
-    int pw = U.collapsed ? least : MAXI(U.pw, least), x;
-    int ph = U.collapsed ? px(30) : CLAMPI(sel->bottom - sel->top, px(220), MAXI(px(220), mon->bottom - mon->top - 2 * gap));
-    ph = MINI(ph, mon->bottom - mon->top - 2 * gap);
-    int right = mon->right - gap - (sel->right + gap), left = sel->left - gap - (mon->left + gap);
-    bool right_fits = right >= least, left_fits = left >= least, vertical = false;
-    int y;
-    if (right_fits && (!left_fits || right >= left)) {
-        pw = MINI(pw, right);
-        x = sel->right + gap;
-    } else if (left_fits) {
-        pw = MINI(pw, left);
-        x = sel->left - gap - pw;
+    const RECT *mon = &mi.rcWork;
+    int gap = px(8), inset = px(7);
+    int sel_w = sel->right - sel->left, sel_h = sel->bottom - sel->top;
+    int monitor_w = mon->right - mon->left, monitor_h = mon->bottom - mon->top;
+    int pw, ph, x = 0, y = 0;
+    if (U.collapsed) {
+        pw = px(110);
+        ph = px(28);
     } else {
-        pw = MINI(least, MAXI(0, mon->right - mon->left - 2 * gap));
-        x = CLAMPI(sel->left, mon->left + gap, MAXI(mon->left + gap, mon->right - gap - pw));
+        int actions = panel_footer_min_width();
+        int preferred = U.as_table ? MAXI(MAXI(U.pw, px(340)), actions) :
+                        U.translated ? MAXI(px(560), actions) : MAXI(CLAMPI(sel_w / 2, px(320), px(380)), actions);
+        pw = U.user_sized && U.pw > 0 ? MAXI(U.pw, actions) : preferred;
+        pw = MINI(pw, MAXI(px(220), monitor_w - 2 * gap));
+        ph = U.user_sized && U.ph > 0 ? U.ph : CLAMPI(sel_h * 65 / 100, px(180), px(540));
+        ph = MINI(ph, MAXI(px(160), monitor_h - 2 * gap));
+    }
+    if (U.collapsed && sel_w >= pw + 2 * px(4) && sel_h >= ph + 2 * px(4)) {
+        x = CLAMPI(sel->right - px(4) - pw, mon->left + gap, MAXI(mon->left + gap, mon->right - gap - pw));
+        y = CLAMPI(sel->top + px(4), mon->top + gap, MAXI(mon->top + gap, mon->bottom - gap - ph));
+    } else if (U.collapsed) {
+        int right = mon->right - gap - (sel->right + gap);
+        int left = sel->left - gap - (mon->left + gap);
+        if (right >= pw && right >= left) {
+            x = sel->right + gap;
+            y = CLAMPI(sel->top, mon->top + gap, MAXI(mon->top + gap, mon->bottom - gap - ph));
+        } else if (left >= pw) {
+            x = sel->left - gap - pw;
+            y = CLAMPI(sel->top, mon->top + gap, MAXI(mon->top + gap, mon->bottom - gap - ph));
+        } else {
+            x = CLAMPI(sel->left, mon->left + gap, MAXI(mon->left + gap, mon->right - gap - pw));
+            int below = mon->bottom - gap - (sel->bottom + gap);
+            int above = sel->top - gap - (mon->top + gap);
+            y = below >= ph ? sel->bottom + gap : above >= ph ? sel->top - gap - ph :
+                CLAMPI(sel->top, mon->top + gap, MAXI(mon->top + gap, mon->bottom - gap - ph));
+        }
+    } else if (pw <= sel_w - 2 * inset && ph <= sel_h - 2 * inset) {
+        x = sel->right - inset - pw;
+        y = sel->bottom - inset - ph;
+    } else {
         int below = mon->bottom - gap - (sel->bottom + gap);
         int above = sel->top - gap - (mon->top + gap);
-        if (below >= ph) {
+        x = CLAMPI(sel->left + inset, mon->left + gap, MAXI(mon->left + gap, mon->right - gap - pw));
+        if (below >= ph)
             y = sel->bottom + gap;
-            vertical = true;
-        } else if (above >= ph) {
+        else if (above >= ph)
             y = sel->top - gap - ph;
-            vertical = true;
-        }
+        else
+            y = mon->bottom - gap - ph;
     }
-    if (!vertical)
-        y = CLAMPI(sel->top, mon->top + gap, MAXI(mon->top + gap, mon->bottom - gap - ph));
+    if (U.collapsed)
+        U.button_at = (RECT){x, y, x + pw, y + ph};
+    U.moving = true;
     SetWindowPos(U.panel, HWND_TOP, x, y, pw, ph, SWP_NOACTIVATE | (U.button_hidden ? 0 : SWP_SHOWWINDOW));
+    U.moving = false;
     panel_layout();
 }
 
 static void panel_drag(bool hide)
 {
     if (hide) {
+        U.fold_hover = U.fold_tracking = false;
         if (U.collapsed && U.panel && IsWindowVisible(U.panel)) {
             U.button_hidden = true;
             ShowWindow(U.panel, SW_HIDE);
@@ -1648,16 +2702,20 @@ static void panel_set_collapsed(bool collapsed)
 {
     if (U.collapsed == collapsed)
         return;
+    row_edit_finish(true);
     U.collapsed = collapsed;
     panel_caption(false, -1);
-    if (U.edit)
-        ShowWindow(U.edit, collapsed ? SW_HIDE : SW_SHOWNA);
     if (U.panel && IsWindowVisible(U.panel))
         panel_move();
+    else
+        panel_layout();
+    if (IsWindow(U.owner))
+        InvalidateRect(U.owner, NULL, FALSE);
 }
 
 static void panel_place(const Wire *w)
 {
+    row_edit_finish(true);
     image_clear();
     RECT sel = w->at;
     POINT mid = {(sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2};
@@ -1670,7 +2728,14 @@ static void panel_place(const Wire *w)
     U.owner = owner, U.at = sel;
     U.daemon = (HWND)(UINT_PTR)w->daemon;
     U.collapsed = true;
-    U.button_hidden = U.image_tracking = false;
+    U.button_hidden = U.image_tracking = U.fold_tracking = U.fold_hover = false;
+    U.list_tracking = false;
+    U.edited = U.show_bilingual = U.user_sized = false;
+    U.as_table = false;
+    U.pw = U.ph = 0;
+    U.hover_item = U.edit_index = -1;
+    U.active_list = U.hover_list = U.edit_list = NULL;
+    U.line_count = U.low_confidence_lines = U.confidence = 0;
     U.result_ready = U.has_confidence = false;
     U.show_copy = true, U.show_table = U.show_mark = U.show_translate = false;
     U.status = NULL;
@@ -1686,46 +2751,106 @@ static void panel_place(const Wire *w)
         U.s = s;
         if (U.font)
             DeleteObject(U.font);
+        if (U.fold_font)
+            DeleteObject(U.fold_font);
         U.font = ui_font(s, 14.f);
+        U.fold_font = ui_font(s, 11.f);
         if (!U.white)
             U.white = CreateSolidBrush(RGB(255, 255, 255));
-        U.panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT, PANEL_CLASS, L"SnapRail",
+        U.panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT | WS_EX_WINDOWEDGE, PANEL_CLASS, L"SnapRail",
                                   WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, owner, NULL, wc.hInstance, NULL);
         if (!U.panel)
             return;
         int round = 2; /* DWMWCP_ROUND, Windows 11; ignored before */
         DwmSetWindowAttribute(U.panel, 33, &round, sizeof round);
-        U.fold = CreateWindowExW(0, L"BUTTON", T(OCR_WORKING), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, U.panel,
+        U.fold = CreateWindowExW(0, L"BUTTON", T(OCR_WORKING), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, U.panel,
                                  (HMENU)(INT_PTR)ID_PANEL_TOGGLE, wc.hInstance, NULL);
         U.fold_original = (WNDPROC)SetWindowLongPtrW(U.fold, GWLP_WNDPROC, (LONG_PTR)fold_button_proc);
-        U.copy = CreateWindowExW(0, L"BUTTON", T(OCR_COPY), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 0, 0, U.panel,
+        SendMessageW(U.fold, WM_SETFONT, (WPARAM)U.fold_font, TRUE);
+        U.title = CreateWindowExW(0, L"STATIC", T(OCR_RESULT_TITLE), WS_CHILD | SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS, 0, 0, 0, 0, U.panel,
+                                  NULL, wc.hInstance, NULL);
+        U.close = CreateWindowExW(0, L"BUTTON", L"×", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, U.panel,
+                                  (HMENU)(INT_PTR)ID_PANEL_CLOSE, wc.hInstance, NULL);
+        U.view = CreateWindowExW(0, L"BUTTON", T(OCR_BILINGUAL), WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, U.panel,
+                                 (HMENU)(INT_PTR)ID_VIEW, wc.hInstance, NULL);
+        U.copy = CreateWindowExW(0, L"BUTTON", T(OCR_COPY_ALL), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, U.panel,
                                  (HMENU)(INT_PTR)ID_COPY, wc.hInstance, NULL);
-        U.table = CreateWindowExW(0, L"BUTTON", T(OCR_TABLE), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, 0, 0, 0, 0, U.panel,
+        U.table = CreateWindowExW(0, L"BUTTON", T(OCR_TABLE), WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, U.panel,
                                   (HMENU)(INT_PTR)ID_TABLE, wc.hInstance, NULL);
-        U.mark = CreateWindowExW(0, L"BUTTON", L"Markdown", WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, 0, 0, 0, 0, U.panel,
+        U.mark = CreateWindowExW(0, L"BUTTON", L"Markdown", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, U.panel,
                                  (HMENU)(INT_PTR)ID_MD, wc.hInstance, NULL);
-        U.translate = CreateWindowExW(0, L"BUTTON", T(OCR_TRANSLATE), WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, U.panel,
+        U.translate = CreateWindowExW(0, L"BUTTON", T(OCR_TRANSLATE), WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, U.panel,
                                       (HMENU)(INT_PTR)ID_TRANSLATE, wc.hInstance, NULL);
+        U.source_label = CreateWindowExW(0, L"STATIC", T(OCR_ORIGINAL), WS_CHILD | SS_LEFT | SS_CENTERIMAGE, 0, 0, 0, 0, U.panel,
+                                         NULL, wc.hInstance, NULL);
+        U.translated_label = CreateWindowExW(0, L"STATIC", T(OCR_TRANSLATION_LABEL), WS_CHILD | SS_LEFT | SS_CENTERIMAGE, 0, 0, 0, 0, U.panel,
+                                             NULL, wc.hInstance, NULL);
+        DWORD list_style = WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED;
+        U.list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", NULL, list_style, 0, 0, 0, 0, U.panel,
+                                 (HMENU)(INT_PTR)ID_LIST, wc.hInstance, NULL);
+        U.source_list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", NULL, list_style, 0, 0, 0, 0, U.panel,
+                                        (HMENU)(INT_PTR)ID_SOURCE_LIST, wc.hInstance, NULL);
+        DWORD table_style = (list_style & ~LBS_OWNERDRAWFIXED) | LBS_OWNERDRAWVARIABLE | WS_HSCROLL;
+        U.table_list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", NULL, table_style, 0, 0, 0, 0, U.panel,
+                                       (HMENU)(INT_PTR)ID_TABLE_LIST, wc.hInstance, NULL);
+        U.grip = CreateWindowExW(0, L"STATIC", L"◢", WS_CHILD | WS_TABSTOP | SS_NOTIFY | SS_CENTER, 0, 0, 0, 0, U.panel,
+                                 NULL, wc.hInstance, NULL);
+        if (U.grip)
+            U.grip_original = (WNDPROC)SetWindowLongPtrW(U.grip, GWLP_WNDPROC, (LONG_PTR)panel_grip_proc);
+        if (U.list)
+            U.list_original = (WNDPROC)SetWindowLongPtrW(U.list, GWLP_WNDPROC, (LONG_PTR)panel_list_proc);
+        if (U.source_list)
+            U.source_list_original = (WNDPROC)SetWindowLongPtrW(U.source_list, GWLP_WNDPROC, (LONG_PTR)panel_list_proc);
+        U.tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, U.panel, NULL, wc.hInstance, NULL);
+        if (U.tip) {
+            TTTOOLINFOW tool = {sizeof tool, TTF_TRACK, U.panel, 1};
+            tool.lpszText = L"";
+            SendMessageW(U.tip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
+            SendMessageW(U.tip, TTM_SETMAXTIPWIDTH, 0, px(420));
+        }
         SendMessageW(U.fold, WM_SETFONT, (WPARAM)U.font, 0);
         SendMessageW(U.copy, WM_SETFONT, (WPARAM)U.font, 0);
         SendMessageW(U.table, WM_SETFONT, (WPARAM)U.font, 0);
         SendMessageW(U.mark, WM_SETFONT, (WPARAM)U.font, 0);
         SendMessageW(U.translate, WM_SETFONT, (WPARAM)U.font, 0);
+        SendMessageW(U.title, WM_SETFONT, (WPARAM)U.font, 0);
+        SendMessageW(U.close, WM_SETFONT, (WPARAM)U.font, 0);
+        SendMessageW(U.view, WM_SETFONT, (WPARAM)U.font, 0);
+        SendMessageW(U.source_label, WM_SETFONT, (WPARAM)U.fold_font, 0);
+        SendMessageW(U.translated_label, WM_SETFONT, (WPARAM)U.fold_font, 0);
+        SendMessageW(U.list, WM_SETFONT, (WPARAM)U.font, 0);
+        SendMessageW(U.source_list, WM_SETFONT, (WPARAM)U.font, 0);
+        SendMessageW(U.table_list, WM_SETFONT, (WPARAM)U.font, 0);
+        SendMessageW(U.grip, WM_SETFONT, (WPARAM)U.fold_font, 0);
+        SendMessageW(U.list, LB_SETITEMHEIGHT, 0, px(29));
+        SendMessageW(U.source_list, LB_SETITEMHEIGHT, 0, px(29));
+        SendMessageW(U.table_list, LB_SETITEMHEIGHT, 0, px(29));
         U.plain.n = U.tab.n = 0;
         U.as_table = false;
         U.status = NULL;
         ShowWindow(U.translate, SW_HIDE);
+        ShowWindow(U.view, SW_HIDE);
+        ShowWindow(U.close, SW_HIDE);
+        ShowWindow(U.title, SW_HIDE);
+        ShowWindow(U.list, SW_HIDE);
+        ShowWindow(U.source_list, SW_HIDE);
+        ShowWindow(U.table_list, SW_HIDE);
+        ShowWindow(U.source_label, SW_HIDE);
+        ShowWindow(U.translated_label, SW_HIDE);
+        ShowWindow(U.grip, SW_HIDE);
     }
     if (!IsWindowVisible(U.panel))
         U.pw = 0;
     panel_caption(false, -1);
     panel_move();
+    if (IsWindow(U.owner))
+        InvalidateRect(U.owner, NULL, FALSE);
     str_free(&U.plain);
     str_free(&U.tab);
     str_free(&U.md);
     str_free(&U.original);
     U.translated = false;
-    U.as_table = false;
     ShowWindow(U.table, SW_HIDE);
     ShowWindow(U.mark, SW_HIDE);
     ShowWindow(U.translate, SW_HIDE);
@@ -1743,7 +2868,8 @@ static void panel_place(const Wire *w)
 
 static void panel_fit_table(void)
 {
-    int want = U.as_table ? MINI(U.table_px + px(10) + GetSystemMetrics(SM_CXVSCROLL) + px(12), px(680)) : 0;
+    int want = U.as_table ? MAXI(MINI(U.table_preferred_px + px(10) + GetSystemMetrics(SM_CXVSCROLL) + px(12), px(680)),
+                                 panel_footer_min_width()) : 0;
     if (want != U.pw) {
         U.pw = want;
         panel_move();
@@ -1752,17 +2878,11 @@ static void panel_fit_table(void)
 
 static void panel_fill(Result *r)
 {
-    float score = 0;
-    int weight = 0;
-    for (int i = 0; r->good && i < r->image_text.n; ++i) {
-        const OcrLine *line = &r->image_text.line[i];
-        if (line->len > 0) {
-            score += line->score * line->len;
-            weight += line->len;
-        }
-    }
-    U.has_confidence = weight > 0;
-    U.confidence = weight ? CLAMPI((int)lroundf(score * 100 / weight), 0, 100) : 0;
+    OcrConfidence confidence = ocr_confidence(&r->image_text, r->good);
+    U.line_count = confidence.lines;
+    U.low_confidence_lines = confidence.low_confidence_lines;
+    U.has_confidence = confidence.lines > 0;
+    U.confidence = confidence.confidence;
     U.result_ready = true;
     panel_caption(false, -1);
     str_free(&U.plain);
@@ -1778,11 +2898,10 @@ static void panel_fill(Result *r)
     U.show_table = r->table;
     U.show_mark = r->table;
     U.show_translate = r->good && U.plain.n && translate_installed();
-    SendMessageW(U.table, BM_SETCHECK, r->table ? BST_CHECKED : BST_UNCHECKED, 0);
-    SendMessageW(U.mark, BM_SETCHECK, U.as_md ? BST_CHECKED : BST_UNCHECKED, 0);
     if (r->table && U.as_md)
         md_build();
     edit_make();
+    panel_table_load();
     EnableWindow(U.edit, TRUE);
     if (!r->good)
         SetWindowTextW(U.edit, r->why); /* the reason, whole: the line at the bottom has no room for it */
@@ -1791,7 +2910,7 @@ static void panel_fill(Result *r)
     EnableWindow(U.copy, U.plain.n > 0);
     EnableWindow(U.table, r->table);
     EnableWindow(U.mark, r->table);
-    EnableWindow(U.translate, !U.translate_running && IsWindowVisible(U.translate) && U.plain.n > 0);
+    EnableWindow(U.translate, !U.translate_running && U.show_translate && U.plain.n > 0);
     panel_status(!r->good ? T(OCR_FAILED) : U.plain.n ? NULL : T(OCR_NONE));
     InvalidateRect(U.panel, NULL, FALSE);
 }
@@ -1993,26 +3112,20 @@ static void panel_translate(void)
 {
     if (U.translate_running || U.running || U.next_panel || U.next_copy || !U.panel || !IsWindowVisible(U.panel))
         return;
-    if (U.translated) {
-        if (U.as_table) {
-            Str t = U.tab;
-            U.tab = U.original;
-            U.original = t;
-            if (U.as_md)
-                md_build();
-        } else {
-            Str t = U.plain;
-            U.plain = U.original;
-            U.original = t;
-        }
-        U.translated = false;
-        SetWindowTextW(U.translate, T(OCR_TRANSLATE));
-        edit_make();
-        panel_fit_table();
-        if (U.as_table) {
-            EnableWindow(U.table, TRUE);
-            EnableWindow(U.mark, TRUE);
-        }
+    row_edit_finish(true);
+    if (U.translated && U.as_table) {
+        Str t = U.tab;
+        U.tab = U.original;
+        U.original = t;
+                if (U.as_md)
+                    md_build();
+                U.translated = false;
+                SetWindowTextW(U.translate, T(OCR_TRANSLATE));
+                edit_make();
+                panel_table_load();
+                panel_fit_table();
+        EnableWindow(U.table, TRUE);
+        EnableWindow(U.mark, TRUE);
         EnableWindow(U.copy, U.plain.n > 0);
         EnableWindow(U.translate, U.plain.n > 0);
         panel_status(NULL);
@@ -2020,7 +3133,8 @@ static void panel_translate(void)
         return;
     }
     bool table = U.as_table;
-    int n = table && !U.as_md ? GetWindowTextLengthW(U.edit) : table ? U.tab.n : GetWindowTextLengthW(U.edit);
+    const WCHAR *text = U.translated ? U.original.p : U.plain.p;
+    int n = table && !U.as_md ? GetWindowTextLengthW(U.edit) : table ? U.tab.n : U.translated ? lstrlenW(text) : U.plain.n;
     if (n <= 0)
         return;
     if (n >= TRANSLATE_INPUT_CAP) {
@@ -2034,8 +3148,10 @@ static void panel_translate(void)
     }
     if (table && U.as_md)
         memcpy(source, U.tab.p, ((size_t)n + 1) * sizeof(WCHAR));
-    else
+    else if (table)
         GetWindowTextW(U.edit, source, n + 1);
+    else
+        memcpy(source, text, ((size_t)n + 1) * sizeof(WCHAR));
     if (!table && text_is_mostly_han(source)) {
         mem_free(source);
         panel_status(T(TRANSLATE_ALREADY_CHINESE));
@@ -2053,7 +3169,12 @@ static void panel_translate(void)
     job->table = table;
     job->generation = U.panel_generation;
     U.translate_running = true;
-    EnableWindow(U.edit, FALSE);
+    if (table)
+        EnableWindow(U.edit, FALSE);
+    else {
+        EnableWindow(U.list, FALSE);
+        EnableWindow(U.source_list, FALSE);
+    }
     EnableWindow(U.translate, FALSE);
     if (table) {
         EnableWindow(U.table, FALSE);
@@ -2065,7 +3186,12 @@ static void panel_translate(void)
         CloseHandle(th);
     } else {
         U.translate_running = false;
-        EnableWindow(U.edit, TRUE);
+        if (table)
+            EnableWindow(U.edit, TRUE);
+        else {
+            EnableWindow(U.list, TRUE);
+            EnableWindow(U.source_list, TRUE);
+        }
         EnableWindow(U.translate, TRUE);
         if (table) {
             EnableWindow(U.table, TRUE);
@@ -2083,7 +3209,12 @@ static void translate_done(TranslateJob *job)
 {
     U.translate_running = false;
     if (job->generation == U.panel_generation && U.panel && IsWindowVisible(U.panel)) {
-        EnableWindow(U.edit, TRUE);
+        if (job->table)
+            EnableWindow(U.edit, TRUE);
+        else {
+            EnableWindow(U.list, TRUE);
+            EnableWindow(U.source_list, TRUE);
+        }
         if (job->table) {
             EnableWindow(U.table, TRUE);
             EnableWindow(U.mark, TRUE);
@@ -2112,10 +3243,19 @@ static void translate_done(TranslateJob *job)
                 U.show_table = U.show_mark = false;
             }
             U.translated = true;
-            SetWindowTextW(U.translate, T(OCR_ORIGINAL));
-            edit_make();
-            panel_fit_table();
-            panel_layout();
+            if (job->table) {
+                SetWindowTextW(U.translate, T(OCR_ORIGINAL));
+                edit_make();
+                panel_table_load();
+                panel_fit_table();
+                panel_layout();
+            } else {
+                U.show_bilingual = true;
+                U.user_sized = false;
+                U.pw = U.ph = 0;
+                panel_rows_load(NULL);
+                panel_move();
+            }
             if (job->table) {
                 EnableWindow(U.table, FALSE);
                 EnableWindow(U.mark, FALSE);
@@ -2124,10 +3264,14 @@ static void translate_done(TranslateJob *job)
             EnableWindow(U.translate, U.plain.n > 0);
             panel_status(NULL);
         } else if (job->good && !job->changed) {
-            EnableWindow(U.translate, U.plain.n > 0);
+            EnableWindow(U.translate, U.plain.n > 0 && U.show_translate);
             panel_status(T(TRANSLATE_ALREADY_CHINESE));
         } else {
-            EnableWindow(U.translate, U.plain.n > 0 && IsWindowVisible(U.translate));
+            EnableWindow(U.translate, U.plain.n > 0 && U.show_translate);
+            if (!job->table) {
+                EnableWindow(U.list, TRUE);
+                EnableWindow(U.source_list, TRUE);
+            }
             panel_status(T(TRANSLATE_FAILED));
         }
         InvalidateRect(U.panel, NULL, FALSE);
@@ -2236,6 +3380,7 @@ static void job_done(Result *r)
         if (r->generation == U.panel_generation && U.panel && IsWindowVisible(U.panel)) {
             panel_fill(r);
             image_show(r);
+            panel_rows_load(U.image_text.n ? &U.image_text : &r->image_text);
         }
     } else if (!r->good) {
         notice_show(T(OCR_FAILED), r->why, 3000);
