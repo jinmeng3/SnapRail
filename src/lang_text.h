@@ -1294,12 +1294,32 @@ X(OCR_FAILED, "识别失败", "辨識失敗", "Text recognition failed", "文字
   "Échec de la reconnaissance", "Texterkennung fehlgeschlagen", "Error al reconocer el texto")
 X(OCR_COPY, "复制", "複製", "Copy", "コピー", "복사", "Copier", "Kopieren", "Copiar")
 X(OCR_SHOW_RESULT, "查看结果", "查看結果", "View result", "結果を見る", "결과 보기", "Voir résultat", "Ergebnis ansehen", "Ver resultado")
+X(OCR_RESULT_SUMMARY,
+  "%d行·均%d%%", "%d行·均%d%%", "%d lines · avg %d%%", "%d行·平均%d%%", "%d줄·평균%d%%",
+  "%d lignes · moy. %d%%", "%d Zeilen · Ø %d%%", "%d líneas · media %d%%")
+X(OCR_LOW_LINES,
+  "%d行存疑·均%d%%", "%d行存疑·均%d%%", "%d low · avg %d%%", "%d行要確認·平均%d%%", "%d줄 주의·평균%d%%",
+  "%d doute · moy. %d%%", "%d prüfen · Ø %d%%", "%d dudosas · media %d%%")
+X(OCR_RESULT_TITLE, "识别结果", "識別結果", "Recognized text", "認識結果", "인식 결과", "Résultat OCR", "Erkennungsergebnis", "Texto reconocido")
+X(OCR_RESULT_HEADER,
+  "识别结果 · %d 项 · 平均 %d%%", "識別結果 · %d 項 · 平均 %d%%", "Results · %d items · avg %d%%",
+  "認識結果 · %d 件 · 平均 %d%%", "인식 결과 · %d개 · 평균 %d%%", "Résultats · %d éléments · moy. %d%%",
+  "Ergebnisse · %d Einträge · Ø %d%%", "Resultados · %d elementos · media %d%%")
+X(OCR_COPY_ALL, "复制全部", "複製全部", "Copy all", "すべてコピー", "모두 복사", "Tout copier", "Alles kopieren", "Copiar todo")
+X(OCR_COPY_SELECTED, "复制选中 (%d)", "複製所選 (%d)", "Copy selected (%d)", "選択をコピー (%d)", "선택 항목 복사 (%d)", "Copier la sélection (%d)", "Auswahl kopieren (%d)", "Copiar selección (%d)")
+X(OCR_SELECTED_COUNT, "已选 %d 项", "已選 %d 項", "%d selected", "%d件選択", "%d개 선택", "%d sélectionné(s)", "%d ausgewählt", "%d seleccionados")
+X(OCR_COPY_TRANSLATED, "复制译文", "複製譯文", "Copy translation", "訳文をコピー", "번역 복사", "Copier la traduction", "Übersetzung kopieren", "Copiar traducción")
+X(OCR_BILINGUAL, "双语对照", "雙語對照", "Bilingual", "対訳", "양쪽 보기", "Bilingue", "Zweisprachig", "Bilingüe")
+X(OCR_TRANSLATION_ONLY, "仅译文", "僅譯文", "Translation only", "訳文のみ", "번역만", "Traduction seule", "Nur Übersetzung", "Solo traducción")
+X(OCR_RETRANSLATE, "重译", "重譯", "Retranslate", "再翻訳", "다시 번역", "Retraduire", "Neu übersetzen", "Volver a traducir")
+X(OCR_EDITED, "已修改", "已修改", "Edited", "編集済み", "수정됨", "Modifié", "Bearbeitet", "Editado")
 X(OCR_HIDE_RESULT, "收起结果", "收起結果", "Hide result", "結果を折りたたむ", "결과 접기", "Réduire le résultat", "Ergebnis einklappen", "Ocultar resultado")
 X(OCR_TABLE, "表格", "表格", "Table", "表", "표", "Tableau", "Tabelle", "Tabla")
 X(LONG_EDIT, "编辑长截图", "編輯長截圖", "Edit long screenshot", "長いスクリーンショットを編集",
   "긴 스크린샷 편집", "Modifier la capture longue", "Lange Aufnahme bearbeiten", "Editar captura larga")
 X(OCR_TRANSLATE, "翻译", "翻譯", "Translate", "翻訳", "번역", "Traduire", "Übersetzen", "Traducir")
 X(OCR_ORIGINAL, "原文", "原文", "Original", "原文", "원문", "Original", "Original", "Original")
+X(OCR_TRANSLATION_LABEL, "译文", "譯文", "Translation", "訳文", "번역", "Traduction", "Übersetzung", "Traducción")
 X(TRANSLATE_WORKING, "翻译中", "翻譯中", "Translating", "翻訳中", "번역 중", "Traduction", "Übersetzen", "Traduciendo")
 X(TRANSLATE_FAILED, "翻译失败", "翻譯失敗", "Translation failed", "翻訳に失敗しました", "번역 실패", "Échec de la traduction", "Übersetzung fehlgeschlagen", "Error al traducir")
 X(TRANSLATE_ALREADY_CHINESE, "检测到中文，已跳过翻译", "偵測到中文，已略過翻譯",
