@@ -67,7 +67,8 @@ jobs:
           }
           $releaseUri = "https://api.github.com/repos/jinmeng3/SnapRail/releases/tags/$env:MODEL_RELEASE"
           $release = Invoke-RestMethod -Uri $releaseUri -Headers $headers -TimeoutSec 30
-          $assetName = "SnapRail_$($env:MODEL_RELEASE)_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip"
+          $assetVersion = $env:MODEL_RELEASE.Substring(1)
+          $assetName = "SnapRail_${assetVersion}_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip"
           $matchingAssets = @($release.assets | Where-Object { $_.name -eq $assetName })
           if ($matchingAssets.Count -ne 1) { throw "Expected one model source asset named $assetName" }
           $asset = $matchingAssets[0]
