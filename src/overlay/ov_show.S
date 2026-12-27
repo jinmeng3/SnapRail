@@ -2040,6 +2040,16 @@ FUNC hit_edges
         mov rcx, rbx
         mov r8, rcx
         shr r8, 32                      /* p.y */
+        cmp byte ptr [rip + ocr_panel_on], 0
+        je .Lhe_handles
+        call ocr_result_visible
+        test al, al
+        jz .Lhe_handles
+        mov rcx, rbx
+        mov r8, rcx
+        shr r8, 32                      /* p.y */
+        jmp .Lhe_edges
+.Lhe_handles:
         SPX r9d, .Lf7
         or r9d, 1                       /* handle_sz() */
         shr r9d, 1

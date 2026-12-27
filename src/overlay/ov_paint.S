@@ -2275,6 +2275,15 @@ FUNC compute_visual
         RCOPY([rbx+VIS_BRIGHT], Ov(OV_SEL))
         cmp byte ptr [rip + image_editing], 0
         sete byte ptr [rbx + VIS_HANDLES]
+        cmp byte ptr [rbx + VIS_HANDLES], 0
+        je .Lcv_handles
+        cmp byte ptr [rip + ocr_panel_on], 0
+        je .Lcv_handles
+        call ocr_result_visible
+        test al, al
+        jz .Lcv_handles
+        mov byte ptr [rbx + VIS_HANDLES], 0
+.Lcv_handles:
         cmp byte ptr [rip + image_edit_live], 0
         jne .Lcv_nolabel
         mov rcx, rbx

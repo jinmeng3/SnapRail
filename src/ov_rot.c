@@ -1,6 +1,7 @@
 /* Rotated capture selection: the selection remains a rectangle (never arbitrary
  * shape, never mirrored) in a rotated right-handed coordinate system (det = +1). */
 #include "ov_rot.h"
+#include "ocr/ocr.h"
 #include "ov_layout.inc"
 #include <xmmintrin.h>
 
@@ -243,13 +244,15 @@ int ov_rot_hit_edges(POINT p)
     float lx, ly;
     to_local((float)p.x, (float)p.y, &lx, &ly);
     float hw = R.w * 0.5f, hh = R.h * 0.5f, tol = (float)handle_tol();
-    for (int j = -1; j <= 1; j++) {
-        if (abs_f(ly - (float)j * hh) > tol) continue;
-        for (int i = -1; i <= 1; i++) {
-            if (!i && !j) continue;
-            if (abs_f(lx - (float)i * hw) <= tol)
-                return (i < 0 ? EDGE_L : i > 0 ? EDGE_R : 0) |
-                       (j < 0 ? EDGE_T : j > 0 ? EDGE_B : 0);
+    if (!ocr_panel_on || !ocr_result_visible()) {
+        for (int j = -1; j <= 1; j++) {
+            if (abs_f(ly - (float)j * hh) > tol) continue;
+            for (int i = -1; i <= 1; i++) {
+                if (!i && !j) continue;
+                if (abs_f(lx - (float)i * hw) <= tol)
+                    return (i < 0 ? EDGE_L : i > 0 ? EDGE_R : 0) |
+                           (j < 0 ? EDGE_T : j > 0 ? EDGE_B : 0);
+            }
         }
     }
     if (ov_i32(OV_TOOL) != T_NONE)

@@ -5,7 +5,7 @@
 
 typedef struct {
     RECT rc;       /* where the line is in the picture */
-    float score;   /* how sure the model is, 0..1 */
+    float score;   /* text detector confidence, 0..1 */
     int text, len; /* its characters: chars.p[text .. text + len) */
     int row;       /* lines side by side share a row; rows count from the top */
 } OcrLine;
@@ -16,6 +16,31 @@ typedef struct {
     Str chars;
     double ms_find, ms_read; /* finding the lines, reading them */
 } OcrOut;
+
+typedef struct {
+    int lines, low_confidence_lines, confidence;
+} OcrConfidence;
+
+/* Mean detector score per non-empty line; below 70% is a review hint, not a text error. */
+static inline OcrConfidence ocr_confidence(const OcrOut *out, bool good)
+{
+    OcrConfidence result = {0};
+    if (!good)
+        return result;
+    float score = 0;
+    for (int i = 0; i < out->n; ++i) {
+        const OcrLine *line = &out->line[i];
+        if (line->len <= 0)
+            continue;
+        score += line->score;
+        result.lines++;
+        if (line->score < 0.70f)
+            result.low_confidence_lines++;
+    }
+    if (result.lines)
+        result.confidence = (int)(score * 100.0f / result.lines + 0.5f);
+    return result;
+}
 
 bool ocr_installed(void); /* are the module's files there */
 void ocr_dir(WCHAR *dir, int cap); /* the module's folder: "ocr" next to the program */
@@ -61,6 +86,7 @@ void ocr_copy(void);   /* the selection's text to the clipboard */
  * picture could not be handed over. */
 bool ocr_picture(const uint32_t *px, int w, int h, RECT beside, HWND owner);
 bool ocr_picture_shown(void); /* false once that panel was closed from its own side, or its helper left before showing it */
+bool ocr_result_visible(void); /* true only while the floating OCR result card is visible */
 void ocr_picture_hide(void);
 int ocr_helper(int argc, WCHAR **argv); /* body of `SnapRail.exe --ocr` and `--ocr-file` */
 /* For the helper of a quick capture, and for "also save" when no helper started: the notice in
