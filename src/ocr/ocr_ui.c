@@ -2951,11 +2951,24 @@ static void panel_fit_table(void)
 
 static void panel_fill(Result *r)
 {
-    OcrConfidence confidence = ocr_confidence(&r->image_text, r->good);
-    U.line_count = confidence.lines;
-    U.low_confidence_lines = confidence.low_confidence_lines;
-    U.has_confidence = confidence.lines > 0;
-    U.confidence = confidence.confidence;
+    U.line_count = 0;
+    U.low_confidence_lines = 0;
+    U.confidence = 0;
+    if (r->good) {
+        float score = 0;
+        for (int i = 0; i < r->image_text.n; ++i) {
+            const OcrLine *line = &r->image_text.line[i];
+            if (line->len <= 0)
+                continue;
+            score += line->score;
+            U.line_count++;
+            if (line->score < 0.70f)
+                U.low_confidence_lines++;
+        }
+        if (U.line_count)
+            U.confidence = (int)(score * 100.0f / U.line_count + 0.5f);
+    }
+    U.has_confidence = U.line_count > 0;
     U.result_ready = true;
     panel_caption(false, -1);
     str_free(&U.plain);
