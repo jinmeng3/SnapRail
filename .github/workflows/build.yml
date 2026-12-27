@@ -1,4 +1,4 @@
-name: Build check
+name: Build and remote package
 
 on:
   push:
@@ -7,12 +7,19 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      model_release:
+        description: Published SnapRail tag supplying the OCR models and Vulkan runtime
+        required: true
+        type: string
+        default: v1.5.2.6
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.event.pull_request.number || github.ref }}
+  group: build-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -43,6 +50,57 @@ jobs:
       - name: Install Ninja
         run: choco install ninja --yes --no-progress
 
+      - name: Stage remote package inputs
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODEL_RELEASE: ${{ inputs.model_release }}
+        run: |
+          if ($env:MODEL_RELEASE -notmatch '^v\d+\.\d+\.\d+\.\d+$') {
+            throw "Invalid model release tag: $env:MODEL_RELEASE"
+          }
+          $headers = @{
+            Accept = 'application/vnd.github+json'
+            Authorization = "Bearer $env:GITHUB_TOKEN"
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          $releaseUri = "https://api.github.com/repos/jinmeng3/SnapRail/releases/tags/$env:MODEL_RELEASE"
+          $release = Invoke-RestMethod -Uri $releaseUri -Headers $headers -TimeoutSec 30
+          $assetName = "SnapRail_$($env:MODEL_RELEASE)_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip"
+          $matchingAssets = @($release.assets | Where-Object { $_.name -eq $assetName })
+          if ($matchingAssets.Count -ne 1) { throw "Expected one model source asset named $assetName" }
+          $asset = $matchingAssets[0]
+          if ($asset.digest -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw "Missing SHA-256 digest for $assetName" }
+          $archive = Join-Path $env:RUNNER_TEMP $assetName
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive -TimeoutSec 600 -ProgressAction SilentlyContinue
+          if ((Get-Item -LiteralPath $archive).Length -ne [long]$asset.size) { throw "Downloaded asset size mismatch for $assetName" }
+          $expectedHash = $asset.digest.Substring(7).ToLowerInvariant()
+          $actualHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) { throw "SHA-256 mismatch for $assetName" }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'snaprail-model-source'
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked -Force
+          $modelDir = Join-Path $env:GITHUB_WORKSPACE 'build\release-inputs'
+          $crispDir = Join-Path $modelDir 'crispembed-windows-x86_64-vulkan'
+          New-Item -ItemType Directory -Force -Path $crispDir | Out-Null
+          foreach ($name in @('PP-OCRv6_tiny_det-f16.gguf', 'PP-OCRv6_tiny_rec-f16.gguf')) {
+            $source = Join-Path $unpacked "ocr\$name"
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing package model: $source" }
+            Copy-Item -LiteralPath $source -Destination $modelDir
+          }
+          $generic = Join-Path $unpacked 'shared-runtime\cpu-generic'
+          $vulkan = Join-Path $unpacked 'shared-runtime\vulkan'
+          foreach ($name in @('crispembed.dll', 'Apache-2.0.txt', 'LICENSE', 'NOTICE.marker', 'NOTICE.sheenbidi', 'NOTICE.teleocr')) {
+            $source = Join-Path $generic $name
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing CrispEmbed input: $source" }
+            Copy-Item -LiteralPath $source -Destination $crispDir
+          }
+          foreach ($name in @('ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-vulkan.dll')) {
+            $source = Join-Path $vulkan $name
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing Vulkan input: $source" }
+            Copy-Item -LiteralPath $source -Destination $crispDir
+          }
+
       - name: Verify build tools
         shell: pwsh
         run: |
@@ -65,3 +123,24 @@ jobs:
           if ($qr.ExitCode -ne 1) {
             throw "QR helper could not reject an empty frame on the Windows system PATH (exit $($qr.ExitCode))"
           }
+
+      - name: Package SnapRail and upload artifacts
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          SNAPRAIL_MODEL_DIR: '${{ github.workspace }}\build\release-inputs'
+        run: |
+          cmd /c package-all.bat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload remote packages
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ inputs.model_release }}-${{ github.sha }}
+          path: |
+            build/dist/*
+            build/stage/SnapRail_ocr.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
