@@ -125,7 +125,7 @@ jobs:
             throw "QR helper could not reject an empty frame on the Windows system PATH (exit $($qr.ExitCode))"
           }
 
-      - name: Package SnapRail and upload artifacts
+      - name: Package SnapRail
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
@@ -134,14 +134,134 @@ jobs:
           cmd /c package-all.bat
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload remote packages
+      - name: Read package version
+        if: github.event_name == 'workflow_dispatch'
+        id: package_version
+        shell: pwsh
+        run: |
+          $version = (Get-Item -LiteralPath 'build/SnapRail.exe').VersionInfo.ProductVersion
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Invalid package version: $version" }
+          $utf8 = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version`n", $utf8)
+
+      - name: Upload portable QR package
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: SnapRail-${{ inputs.model_release }}-${{ github.sha }}
+          name: SnapRail-${{ steps.package_version.outputs.version }}-portable-qr
+          path: build/dist/SnapRail_${{ steps.package_version.outputs.version }}_portable_QR_x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload portable QR OCR CPU package
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-portable-qr-ocr-cpu
+          path: build/dist/SnapRail_${{ steps.package_version.outputs.version }}_portable_QR_OCR_CPU_x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload portable QR OCR AVX2 package
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-portable-qr-ocr-avx2
+          path: build/dist/SnapRail_${{ steps.package_version.outputs.version }}_portable_QR_OCR_AVX2_x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload portable QR OCR Vulkan package
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-portable-qr-ocr-vulkan
+          path: build/dist/SnapRail_${{ steps.package_version.outputs.version }}_portable_QR_OCR_Vulkan_x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload portable FormulaNet CPU package
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-portable-formulanet-cpu
+          path: build/dist/SnapRail_${{ steps.package_version.outputs.version }}_portable_OCR_Translation_FormulaNet_CPU_x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload portable FormulaNet AVX2 package
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-portable-formulanet-avx2
+          path: build/dist/SnapRail_${{ steps.package_version.outputs.version }}_portable_OCR_Translation_FormulaNet_AVX2_x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload portable FormulaNet Vulkan package
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-portable-formulanet-vulkan
+          path: build/dist/SnapRail_${{ steps.package_version.outputs.version }}_portable_OCR_Translation_FormulaNet_Vulkan_x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload standard installer
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-setup-standard
+          path: build/dist/SnapRail_setup_amd64.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload full installer
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-setup-full
+          path: build/dist/SnapRail_setup_full_amd64.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload legacy installer
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-setup-legacy
+          path: build/dist/sniplite_win_setup_amd64.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload OCR modules
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-ocr-modules
+          path: build/stage/SnapRail_ocr.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload license texts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapRail-${{ steps.package_version.outputs.version }}-licenses
           path: |
-            build/dist/*
-            build/stage/SnapRail_ocr.zip
+            build/dist/LICENSE-MicroTeX.txt
+            build/dist/LICENSE-TinyXML2.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
