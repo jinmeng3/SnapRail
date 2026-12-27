@@ -2,12 +2,17 @@
  * /releases/tag/<newest tag>, so one request without following redirects gives
  * the newest version: no API, no JSON, no rate limit worries. The installer is
  * then at /releases/download/<tag>/SnapRail_setup_full_amd64.exe.
+ * The release check tries gh.koful.cyou first and falls back to GitHub directly;
+ * installer and patch payloads remain direct GitHub downloads.
  * WinHTTP is loaded on demand and uses the system proxy settings. */
 #include "update.h"
 #include "install.h"
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <objbase.h>
+
+#define UPDATE_MIRROR_HOST L"gh.koful.cyou"
+#define UPDATE_MIRROR_PREFIX L"/https://github.com"
 
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
@@ -113,6 +118,29 @@ static bool http_get(Http *h, const WCHAR *host, const WCHAR *path, const WCHAR 
                       &sz, WINHTTP_NO_HEADER_INDEX) != 0;
 }
 
+static bool update_mirror_path(WCHAR *out, int cap, const WCHAR *path)
+{
+    int prefix_len = COUNTOF(UPDATE_MIRROR_PREFIX) - 1;
+    int path_len = lstrlenW(path);
+    if (prefix_len + path_len >= cap)
+        return false;
+    memcpy(out, UPDATE_MIRROR_PREFIX, (size_t)prefix_len * sizeof(WCHAR));
+    memcpy(out + prefix_len, path, ((size_t)path_len + 1) * sizeof(WCHAR));
+    return true;
+}
+
+static bool update_check_get(Http *h, const WCHAR *path, DWORD *status)
+{
+    WCHAR mirror_path[512];
+    if (update_mirror_path(mirror_path, COUNTOF(mirror_path), path)) {
+        bool ok = http_get(h, UPDATE_MIRROR_HOST, mirror_path, NULL, false, status);
+        if (ok && *status >= 300 && *status < 400)
+            return true;
+        http_close(h);
+    }
+    return http_get(h, UPDATE_HOST, path, NULL, false, status);
+}
+
 /* ---- versions ------------------------------------------------------------------- */
 
 static unsigned version_part(const WCHAR **s)
@@ -160,7 +188,7 @@ void update_check(UpdateResult *r)
         return;
     Http h;
     DWORD status;
-    if (http_get(&h, UPDATE_HOST, UPDATE_REPO L"/releases/latest", NULL, false, &status)) {
+    if (update_check_get(&h, UPDATE_REPO L"/releases/latest", &status)) {
         if (status >= 300 && status < 400) {
             WCHAR loc[1024];
             DWORD sz = sizeof loc;
