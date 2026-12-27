@@ -2684,12 +2684,27 @@ static LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, m, wp, lp);
 }
 
+/* The right-side window's anchor, not the capture's largest intersection, owns its DPI. */
+static HMONITOR panel_monitor(const RECT *sel)
+{
+    POINT anchor = {sel->right + 1, (int)(((int64_t)sel->top + sel->bottom) / 2)};
+    HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+    for (int i = 0; i < 3; i++) {
+        anchor.x = sel->right + (int)(8.0f * dpi_scale_of(mon) + 0.5f);
+        HMONITOR next = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        if (next == mon)
+            break;
+        mon = next;
+    }
+    return mon;
+}
+
 /* Keep the capsule and expanded card on the screenshot's right side. */
 static void panel_move(void)
 {
     const RECT *sel = &U.at;
     MONITORINFO mi = {sizeof mi};
-    GetMonitorInfoW(MonitorFromRect(sel, MONITOR_DEFAULTTONEAREST), &mi);
+    GetMonitorInfoW(panel_monitor(sel), &mi);
     const RECT *mon = &mi.rcWork;
     int gap = px(8);
     int sel_w = sel->right - sel->left, sel_h = sel->bottom - sel->top;
@@ -2751,8 +2766,7 @@ static void panel_place(const Wire *w)
     row_edit_finish(true);
     image_clear();
     RECT sel = w->at;
-    POINT mid = {(sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2};
-    float s = dpi_scale_at(mid);
+    float s = dpi_scale_of(panel_monitor(&sel));
     HWND owner = (HWND)(UINT_PTR)w->owner;
     if (U.panel && (U.owner != owner || s != U.s)) {
         DestroyWindow(U.panel); /* another capture window or another scaling: begin again */
@@ -2901,6 +2915,10 @@ static void panel_place(const Wire *w)
 
 static void panel_fit_table(void)
 {
+    if (U.user_sized) {
+        panel_layout();
+        return;
+    }
     int want = U.as_table ? MAXI(MINI(U.table_preferred_px + px(10) + GetSystemMetrics(SM_CXVSCROLL) + px(12), px(680)),
                                  panel_footer_min_width()) : 0;
     if (want != U.pw) {
@@ -2909,14 +2927,12 @@ static void panel_fit_table(void)
             panel_move();
     }
     if (!U.as_table) {
-        if (!U.user_sized && U.ph) {
+        if (U.ph) {
             U.ph = 0;
             panel_move();
         }
         return;
     }
-    if (U.user_sized)
-        return;
     int content_height = 0;
     int count = (int)SendMessageW(U.table_list, LB_GETCOUNT, 0, 0);
     int content_limit = px(540) - px(88);
